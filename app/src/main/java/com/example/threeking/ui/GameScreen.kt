@@ -1,6 +1,5 @@
 package com.example.threeking.ui
 
-import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -61,11 +60,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import com.example.threeking.domain.CityKind
 @Composable
 fun GameScreen(
     state: GameState,
@@ -187,7 +182,7 @@ private fun WorldMap(
         emptySet()
     }
     val attackable = attackCells(state, humanArmy)
-    var scale by remember { mutableFloatStateOf(1.15f) }
+    var scale by remember { mutableFloatStateOf(1f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
     Box(
@@ -244,75 +239,46 @@ private fun WorldMap(
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Color(0xFF1C140E))
+            drawRect(Color(0xFF123646))
             withTransform({
                 translate(offsetX, offsetY)
                 scale(scale, scale, pivot = Offset(size.width / 2f, size.height / 2f))
             }) {
-                drawChinaOutline(size)
-                val stepX = cellCenter(MapBoard.Cell(1, 0), size.width, size.height).x -
-                    cellCenter(MapBoard.Cell(0, 0), size.width, size.height).x
-                val stepY = cellCenter(MapBoard.Cell(0, 1), size.width, size.height).y -
-                    cellCenter(MapBoard.Cell(0, 0), size.width, size.height).y
-                val tile = Size(stepX * 0.86f, stepY * 0.86f)
-                MapBoard.walkable.forEach { cell ->
-                    val center = cellCenter(cell, size.width, size.height)
-                    val tint = when {
-                        cell in attackable -> Color(0x66A33B32)
-                        cell in reachable -> Color(0x664C8A5A)
-                        else -> Color(0x332A2118)
-                    }
-                    drawRect(tint, topLeft = Offset(center.x - tile.width / 2f, center.y - tile.height / 2f), size = tile)
-                }
+                drawCampaignTerrain(size.width, size.height)
+                drawCampaignGrid(size.width, size.height)
+                drawMoveMarks(size.width, size.height, reachable, attackable)
+                val unit = campaignCell(size.width, size.height)
+                val label = drawContext.canvas.nativeCanvas
                 Content.cities.forEach { def ->
-                    val owned = state.cityState(def.id)
                     val center = cellCenter(MapBoard.cellOf(def.id), size.width, size.height)
-                    val forceTint = forceColor(owned.forceId)
-                    if (def.id == selectedId) {
-                        if (def.kind == CityKind.PASS) drawPassMark(center, 26f, Color(0xFFC6A15B))
-                        else drawCircle(Color(0xFFC6A15B), radius = 22f, center = center)
-                    }
-                    if (def.kind == CityKind.PASS) {
-                        drawPassMark(center, if (def.tier == 1) 16f else 14f, forceTint)
-                    } else {
-                        val radius = when (def.tier) {
-                            1 -> 17f
-                            3 -> 12f
-                            else -> 14f
-                        }
-                        drawCircle(forceTint, radius = radius, center = center)
-                    }
-                    val showLabel = scale >= 1.05f || def.tier == 1 || def.id == selectedId || def.isPass
-                    if (showLabel) {
-                        drawContext.canvas.nativeCanvas.drawText(
-                            def.name,
-                            center.x,
-                            center.y + 22f,
-                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                this.color = android.graphics.Color.parseColor("#F3E6C8")
-                                textAlign = Paint.Align.CENTER
-                                textSize = if (def.isPass) labelPx * 0.92f else labelPx
-                            },
-                        )
-                    }
+                    val tint = forceColor(state.cityState(def.id).forceId)
+                    if (def.isPass) drawPassFort(center, tint, def.id == selectedId, unit)
+                    else drawTown(center, def.tier, tint, def.id == selectedId, unit)
                 }
                 state.armies.forEach { army ->
                     val center = cellCenter(army.cell(), size.width, size.height)
                     val onCity = MapBoard.cityAt(army.cell()) != null
-                    val mark = if (onCity) center + Offset(10f, -12f) else center
-                    drawCircle(Color(0xFF1C140E), radius = 11f, center = mark)
-                    drawCircle(forceColor(army.forceId), radius = 8f, center = mark)
-                    val who = if (army.officerIds.isEmpty()) "军" else Content.officer(army.officerIds.first()).name.take(1)
-                    drawContext.canvas.nativeCanvas.drawText(
-                        who,
-                        mark.x,
-                        mark.y + 16f,
-                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = android.graphics.Color.parseColor("#F3E6C8")
-                            textAlign = Paint.Align.CENTER
-                            textSize = labelPx * 0.8f
-                        },
+                    val mark = if (onCity) center + Offset(unit * 0.46f, -unit * 0.22f) else center
+                    drawArmyBanner(mark, forceColor(army.forceId), unit * 0.85f)
+                }
+                Content.cities.forEach { def ->
+                    val showLabel = scale >= 0.98f || def.tier == 1 || def.id == selectedId || def.isPass
+                    if (!showLabel) return@forEach
+                    val center = cellCenter(MapBoard.cellOf(def.id), size.width, size.height)
+                    drawMapLabel(
+                        label,
+                        def.name,
+                        center.x,
+                        center.y + unit * 0.72f,
+                        if (def.isPass) labelPx * 0.88f else labelPx,
                     )
+                }
+                state.armies.forEach { army ->
+                    val center = cellCenter(army.cell(), size.width, size.height)
+                    val onCity = MapBoard.cityAt(army.cell()) != null
+                    val mark = if (onCity) center + Offset(unit * 0.46f, -unit * 0.22f) else center
+                    val who = if (army.officerIds.isEmpty()) "军" else Content.officer(army.officerIds.first()).name.take(1)
+                    drawMapLabel(label, who, mark.x, mark.y + unit * 0.48f, labelPx * 0.78f)
                 }
             }
         }
@@ -374,30 +340,6 @@ private fun cellAt(world: Offset, width: Float, height: Float): MapBoard.Cell {
     return MapBoard.Cell(col, row)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChinaOutline(size: Size) {
-    val path = Path()
-    val pts = chinaOutline
-    if (pts.isEmpty()) return
-    path.moveTo(mapX(pts[0].first, size.width), mapY(pts[0].second, size.height))
-    for (i in 1 until pts.size) {
-        path.lineTo(mapX(pts[i].first, size.width), mapY(pts[i].second, size.height))
-    }
-    path.close()
-    drawPath(path, Color(0xFF2A2118))
-    drawPath(path, Color(0xFF6A5638), style = Stroke(width = 2.4f))
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPassMark(center: Offset, radius: Float, color: Color) {
-    val path = Path().apply {
-        moveTo(center.x, center.y - radius)
-        lineTo(center.x + radius, center.y)
-        lineTo(center.x, center.y + radius)
-        lineTo(center.x - radius, center.y)
-        close()
-    }
-    drawPath(path, color)
-}
-
 private fun screenToMap(
     screen: Offset,
     width: Float,
@@ -413,15 +355,6 @@ private fun screenToMap(
         (screen.y - offsetY - cy) / scale + cy,
     )
 }
-
-/** 简化中国轮廓（归一化坐标，与城点同一套 padding）。 */
-private val chinaOutline = listOf(
-    0.10f to 0.22f, 0.18f to 0.08f, 0.32f to 0.04f, 0.48f to 0.02f, 0.62f to 0.06f,
-    0.74f to 0.12f, 0.86f to 0.20f, 0.94f to 0.34f, 0.96f to 0.48f, 0.92f to 0.62f,
-    0.88f to 0.74f, 0.82f to 0.84f, 0.70f to 0.92f, 0.56f to 0.98f, 0.42f to 0.96f,
-    0.30f to 0.90f, 0.20f to 0.82f, 0.12f to 0.70f, 0.08f to 0.56f, 0.06f to 0.40f,
-    0.08f to 0.30f,
-)
 
 @Composable
 private fun CityPanel(
@@ -792,6 +725,3 @@ private fun forceColor(forceId: String?): Color {
     return Color(Content.force(forceId).color)
 }
 
-private fun mapX(value: Float, width: Float) = (0.08f + value.coerceIn(0f, 1f) * 0.84f) * width
-
-private fun mapY(value: Float, height: Float) = (0.08f + value.coerceIn(0f, 1f) * 0.84f) * height
