@@ -6,9 +6,11 @@ import com.example.threeking.domain.CityState
 import com.example.threeking.domain.Content
 import com.example.threeking.domain.Ending
 import com.example.threeking.domain.EquipSlot
+import com.example.threeking.domain.FieldArmy
 import com.example.threeking.domain.GameState
 import com.example.threeking.domain.OfficerState
 import com.example.threeking.domain.Phase
+import com.example.threeking.domain.Plan
 import com.example.threeking.domain.StoryBeat
 import com.example.threeking.domain.dateLabel
 import org.json.JSONArray
@@ -61,6 +63,7 @@ private fun toJson(state: GameState): JSONObject = JSONObject().apply {
     put("seasonLog", JSONArray(state.seasonLog))
     put("battle", state.battle?.let { battleJson(it) } ?: JSONObject.NULL)
     put("ending", state.queuedEnding?.let { endingJson(it) } ?: JSONObject.NULL)
+    put("armies", JSONArray().apply { state.armies.forEach { put(armyJson(it)) } })
 }
 
 private fun cityJson(city: CityState) = JSONObject().apply {
@@ -84,6 +87,21 @@ private fun officerJson(officer: OfficerState) = JSONObject().apply {
     put("weaponId", officer.weaponId ?: JSONObject.NULL)
     put("horseId", officer.horseId ?: JSONObject.NULL)
     put("treasureId", officer.treasureId ?: JSONObject.NULL)
+}
+
+private fun armyJson(army: FieldArmy) = JSONObject().apply {
+    put("id", army.id)
+    put("forceId", army.forceId)
+    put("officerIds", JSONArray(army.officerIds))
+    put("troops", army.troops)
+    put("plan", army.plan.name)
+    put("duel", army.duel)
+    put("col", army.col)
+    put("row", army.row)
+    put("originCityId", army.originCityId)
+    put("targetCityId", army.targetCityId)
+    put("moved", army.moved)
+    put("attacked", army.attacked)
 }
 
 private fun battleJson(battle: BattleView) = JSONObject().apply {
@@ -171,8 +189,24 @@ private fun fromJson(json: JSONObject): GameState {
             Ending(it.getBoolean("victory"), it.getString("title"), it.getString("body"))
         },
         rejected = false,
+        armies = if (json.has("armies")) json.getJSONArray("armies").objects().map { armyFrom(it) } else emptyList(),
     )
 }
+
+private fun armyFrom(json: JSONObject) = FieldArmy(
+    id = json.getString("id"),
+    forceId = json.getString("forceId"),
+    officerIds = json.getJSONArray("officerIds").strings(),
+    troops = json.getInt("troops"),
+    plan = Plan.valueOf(json.getString("plan")),
+    duel = json.optBoolean("duel"),
+    col = json.getInt("col"),
+    row = json.getInt("row"),
+    originCityId = json.getString("originCityId"),
+    targetCityId = json.getString("targetCityId"),
+    moved = json.optBoolean("moved"),
+    attacked = json.optBoolean("attacked"),
+)
 
 private fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 

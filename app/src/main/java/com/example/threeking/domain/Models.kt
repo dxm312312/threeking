@@ -8,7 +8,7 @@ enum class Plan { ASSAULT, SCHEME, SIEGE }
 
 enum class AiStyle { STRIKE, HOLD, GROW }
 
-enum class Phase { PLAY, BATTLE, EVENT, REPORT, END }
+enum class Phase { PLAY, BATTLE, EVENT, REPORT, END, FIELD }
 
 fun Troop.cname(): String = when (this) {
     Troop.CAVALRY -> "骑兵"
@@ -144,6 +144,22 @@ data class BattleView(
     val won: Boolean,
 )
 
+/** 城关图上的一支出征部队。城内兵力仍记在 CityState.troops，不跟这支部队混在一起。 */
+data class FieldArmy(
+    val id: String,
+    val forceId: String,
+    val officerIds: List<String>,
+    val troops: Int,
+    val plan: Plan,
+    val duel: Boolean,
+    val col: Int,
+    val row: Int,
+    val originCityId: String,
+    val targetCityId: String,
+    val moved: Boolean = false,
+    val attacked: Boolean = false,
+)
+
 data class Ending(val victory: Boolean, val title: String, val body: String)
 
 data class GameState(
@@ -169,6 +185,7 @@ data class GameState(
     val battle: BattleView?,
     val queuedEnding: Ending?,
     val rejected: Boolean,
+    val armies: List<FieldArmy> = emptyList(),
 )
 
 sealed class Command {
@@ -195,4 +212,9 @@ sealed class Command {
     data class Sow(val officerId: String) : Command()
     data object EndSeason : Command()
     data object Ack : Command()
+    data class FieldMove(val armyId: String, val col: Int, val row: Int) : Command()
+    data class FieldAttack(val armyId: String, val col: Int, val row: Int) : Command()
+    data class FieldWithdraw(val armyId: String) : Command()
+    data class FieldGarrison(val armyId: String) : Command()
+    data object FieldEnd : Command()
 }

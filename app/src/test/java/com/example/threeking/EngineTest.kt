@@ -4,8 +4,12 @@ import com.example.threeking.domain.CityKind
 import com.example.threeking.domain.Command
 import com.example.threeking.domain.Content
 import com.example.threeking.domain.Field
+import com.example.threeking.domain.MapBoard
 import com.example.threeking.domain.Phase
 import com.example.threeking.domain.Plan
+import com.example.threeking.domain.armyMoveRange
+import com.example.threeking.domain.blockedFor
+import com.example.threeking.domain.cell
 import com.example.threeking.domain.cityState
 import com.example.threeking.domain.dateLabel
 import com.example.threeking.domain.isAllied
@@ -15,6 +19,7 @@ import com.example.threeking.domain.reduce
 import com.example.threeking.domain.relKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -97,23 +102,65 @@ class EngineTest {
     }
 
     @Test
+    fun mapGridCoversCitiesPassesAndRoads() {
+        assertEquals(22, MapBoard.COLS)
+        assertEquals(14, MapBoard.ROWS)
+        assertEquals(Content.cities.size, MapBoard.cityCell.size)
+        assertEquals(Content.cities.size, MapBoard.cityCell.values.toSet().size)
+        assertFalse(MapBoard.adjacent(MapBoard.Cell(0, 0), MapBoard.Cell(1, 1)))
+        assertTrue(MapBoard.adjacent(MapBoard.Cell(0, 0), MapBoard.Cell(1, 0)))
+        for (city in Content.cities) {
+            assertTrue(MapBoard.cellOf(city.id) in MapBoard.walkable)
+            for (link in city.links) {
+                assertTrue("${city.id}-${link}", MapBoard.roadClear(city.id, link))
+            }
+        }
+    }
+
+    @Test
+    fun friendlyMarchStillTransfers() {
+        var state = playing("cao")
+        val sent = 400
+        val from = state.cityState("puyang").troops
+        val to = state.cityState("chenliu").troops
+        state = reduce(state, Command.March("puyang", "chenliu", listOf("xu_chu"), sent, Plan.ASSAULT, false))
+        assertEquals(Phase.PLAY, state.phase)
+        assertTrue(state.armies.isEmpty())
+        assertEquals(from - sent, state.cityState("puyang").troops)
+        assertEquals(to + sent, state.cityState("chenliu").troops)
+        assertEquals("chenliu", state.officerState("xu_chu").cityId)
+    }
+
+    @Test
     fun weakCityCanBeTaken() {
         var state = playing("liu")
         state = state.copy(cities = state.cities.map { city ->
             when (city.id) {
                 "xiaopei" -> city.copy(troops = 6000)
-                "puyang" -> city.copy(troops = 200)
+                "puyang" -> city.copy(troops = 120)
                 else -> city
             }
         })
         state = reduce(state, Command.March("xiaopei", "puyang", listOf("zhang_fei"), 4000, Plan.ASSAULT, false))
-        assertEquals(Phase.BATTLE, state.phase)
-        assertEquals(true, state.battle?.won)
-        state = reduce(state, Command.Ack)
-        assertEquals(Phase.PLAY, state.phase)
+        assertEquals(Phase.FIELD, state.phase)
+        assertEquals("cao", state.cityState("puyang").forceId)
+        assertEquals(1, state.armies.size)
+        val armyId = state.armies.single().id
+        state = siege(state, armyId, "puyang")
+        assertFalse(state.rejected)
         assertEquals("liu", state.cityState("puyang").forceId)
-        assertEquals("liu", state.officerState("xu_chu").forceId)
+        assertEquals(0, state.cityState("puyang").troops)
+        assertTrue(state.officerState("xu_chu").alive)
+        assertEquals("cao", state.officerState("xu_chu").forceId)
+        assertTrue(state.officerState("zhang_fei").alive)
+        assertEquals("liu", state.officerState("zhang_fei").forceId)
+        assertNotNull(state.armies.find { it.id == armyId })
+        state = stepToward(state, armyId, MapBoard.cellOf("puyang"))
+        assertEquals(MapBoard.cellOf("puyang"), state.armies.first { it.id == armyId }.cell())
+        state = reduce(state, Command.FieldGarrison(armyId))
         assertEquals("puyang", state.officerState("zhang_fei").cityId)
+        assertTrue(state.cityState("puyang").troops > 0)
+        assertTrue(state.armies.none { it.id == armyId })
     }
 
     @Test
@@ -140,22 +187,25 @@ class EngineTest {
     }
 
     @Test
-    fun rulerDeathEndsTheGame() {
+    fun namedGeneralSurvivesCityFall() {
         var state = playing("liu")
         state = state.copy(
             actingId = "cao",
             cities = state.cities.map { city ->
                 when (city.id) {
-                    "xiaopei" -> city.copy(troops = 100)
+                    "xiaopei" -> city.copy(troops = 80)
                     "xuchang" -> city.copy(troops = 9000)
                     else -> city
                 }
             },
         )
         state = reduce(state, Command.March("xuchang", "xiaopei", listOf("cao_cao"), 5000, Plan.ASSAULT, false))
-        assertEquals(Phase.END, state.phase)
-        assertEquals(false, state.queuedEnding?.victory)
-        assertFalse(state.officerState("liu_bei").alive)
+        assertEquals(Phase.PLAY, state.phase)
+        assertEquals("cao", state.cityState("xiaopei").forceId)
+        assertTrue(state.armies.isEmpty())
+        assertTrue(state.officerState("liu_bei").alive)
+        assertEquals("liu", state.officerState("liu_bei").forceId)
+        assertTrue(state.queuedEnding?.title != "君主战死")
     }
 
     @Test
@@ -308,9 +358,142 @@ class EngineTest {
             }
         })
         state = reduce(state, Command.March("xiaopei", "puyang", listOf("guan_yu"), 4000, Plan.ASSAULT, false))
-        assertEquals(Phase.BATTLE, state.phase)
+        assertEquals(Phase.FIELD, state.phase)
+        val armyId = state.armies.single().id
+        state = stepToward(state, armyId, MapBoard.cellOf("puyang"))
+        val army = state.armies.first { it.id == armyId }
+        val city = MapBoard.cellOf("puyang")
+        check(MapBoard.adjacent(army.cell(), city))
+        state = reduce(state, Command.FieldAttack(armyId, city.col, city.row))
         assertTrue(state.battle?.lines?.any { "武圣" in it } == true)
+        assertTrue(state.officerState("guan_yu").alive)
+        assertEquals("cao", state.cityState("puyang").forceId)
     }
+
+    @Test
+    fun oneStrikeDoesNotOccupyByItself() {
+        var state = playing("liu")
+        state = state.copy(cities = state.cities.map { city ->
+            when (city.id) {
+                "xiaopei" -> city.copy(troops = 6000)
+                "puyang" -> city.copy(troops = 180)
+                else -> city
+            }
+        })
+        state = reduce(state, Command.March("xiaopei", "puyang", listOf("zhang_fei"), 4000, Plan.ASSAULT, false))
+        val armyId = state.armies.single().id
+        state = stepToward(state, armyId, MapBoard.cellOf("puyang"))
+        val cell = MapBoard.cellOf("puyang")
+        state = reduce(state, Command.FieldAttack(armyId, cell.col, cell.row))
+        assertEquals("cao", state.cityState("puyang").forceId)
+        assertTrue(state.cityState("puyang").troops in 1..179)
+    }
+
+    @Test
+    fun fieldFightDoesNotCaptureAndCaptureKeepsTheOtherArmy() {
+        var state = playing("liu")
+        state = state.copy(cities = state.cities.map { city ->
+            when (city.id) {
+                "xiaopei" -> city.copy(troops = 8000)
+                "puyang" -> city.copy(troops = 2000)
+                else -> city
+            }
+        })
+        state = reduce(state, Command.March("xiaopei", "puyang", listOf("zhang_fei"), 5000, Plan.ASSAULT, false))
+        val player = state.armies.single()
+        state = reduce(state, Command.FieldEnd)
+        val sally = state.armies.first { it.forceId != "liu" }
+        assertEquals("cao", state.cityState("puyang").forceId)
+        assertTrue(state.cityState("puyang").troops > 0)
+        assertTrue(sally.troops > 0)
+        var current = state
+        var guard = 0
+        while (current.armies.any { it.id == sally.id } && guard < 16) {
+            val foe = current.armies.first { it.id == sally.id }
+            val mine = current.armies.first { it.id == player.id }
+            if (MapBoard.adjacent(mine.cell(), foe.cell())) {
+                current = reduce(current, Command.FieldAttack(player.id, foe.col, foe.row))
+                if (current.armies.none { it.id == sally.id }) break
+                current = reduce(current, Command.FieldEnd)
+            } else {
+                current = stepToward(current, player.id, foe.cell())
+            }
+            guard++
+        }
+        assertTrue(current.armies.none { it.id == sally.id })
+        assertEquals("cao", current.cityState("puyang").forceId)
+        assertTrue(current.cityState("puyang").troops > 0)
+        val far = MapBoard.walkable
+            .filter { MapBoard.cityAt(it) == null }
+            .maxBy { MapBoard.manhattan(it, MapBoard.cellOf("puyang")) }
+        val parked = current.armies.first { it.id == player.id }.copy(
+            id = "parked-cao",
+            forceId = "cao",
+            officerIds = emptyList(),
+            troops = 300,
+            col = far.col,
+            row = far.row,
+            originCityId = "chenliu",
+            targetCityId = "xiaopei",
+        )
+        current = current.copy(
+            armies = current.armies + parked,
+            cities = current.cities.map { if (it.id == "puyang") it.copy(troops = 1) else it },
+        )
+        current = stepToward(current, player.id, MapBoard.cellOf("puyang"))
+        val city = MapBoard.cellOf("puyang")
+        current = reduce(current, Command.FieldAttack(player.id, city.col, city.row))
+        assertEquals("liu", current.cityState("puyang").forceId)
+        val still = current.armies.find { it.id == "parked-cao" }
+        assertNotNull(still)
+        assertEquals("cao", still!!.forceId)
+        assertTrue(still.troops > 0)
+        assertTrue(current.officerState("xu_chu").alive)
+        assertEquals("cao", current.officerState("xu_chu").forceId)
+    }
+}
+
+private fun siege(state: com.example.threeking.domain.GameState, armyId: String, cityId: String): com.example.threeking.domain.GameState {
+    var current = state
+    val goal = MapBoard.cellOf(cityId)
+    var guard = 0
+    while (guard < 20) {
+        val army = current.armies.find { it.id == armyId } ?: return current
+        val city = current.cityState(cityId)
+        if (city.forceId == army.forceId && city.troops == 0) return current
+        current = if (MapBoard.adjacent(army.cell(), goal)) {
+            if (army.attacked) reduce(current, Command.FieldEnd) else reduce(current, Command.FieldAttack(armyId, goal.col, goal.row))
+        } else {
+            val stepped = stepToward(current, armyId, goal)
+            if (stepped == current) return current
+            stepped
+        }
+        if (current.rejected || current.phase == Phase.END) return current
+        guard++
+    }
+    return current
+}
+
+private fun stepToward(
+    state: com.example.threeking.domain.GameState,
+    armyId: String,
+    goal: MapBoard.Cell,
+): com.example.threeking.domain.GameState {
+    var current = state
+    repeat(6) {
+        if (current.phase != Phase.FIELD) return current
+        val army = current.armies.find { it.id == armyId } ?: return current
+        if (army.cell() == goal) return current
+        if (army.moved || army.attacked) {
+            current = reduce(current, Command.FieldEnd)
+            return@repeat
+        }
+        val dest = MapBoard.approach(army.cell(), goal, current.armyMoveRange(army), current.blockedFor(army)) ?: return current
+        val next = reduce(current, Command.FieldMove(armyId, dest.col, dest.row))
+        if (next.rejected) return next
+        current = next
+    }
+    return current
 }
 
 private fun playing(force: String = "cao"): com.example.threeking.domain.GameState {

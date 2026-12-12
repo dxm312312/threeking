@@ -12,7 +12,7 @@ private const val GIFT_GAIN = 15
 private const val SOW_COST = 60
 private const val ALLY_AT = 50
 
-private const val INTRO = "建安五年春，袁绍起兵南下，曹操据守中原。刘备在小沛，孙权在江东，荆州、益州、西凉、汉中各自观望。\n\n你每季可行动三次：开发城池、征召士兵、招揽武将，或出征相邻城关。关隘产粮弱而城防强，破关方能入州。占满地图上全部城关，方算统一；灭掉宿敌亦可先成一局。六年为限。"
+private const val INTRO = "建安五年春，袁绍起兵南下，曹操据守中原。刘备在小沛，孙权在江东，荆州、益州、西凉、汉中各自观望。\n\n你每季可行动三次：开发城池、征召士兵、招揽武将，或出征相邻城关。出征后部队在这张城关图上走位，打光城内守军才占城；城外对杀不占城。关隘产粮弱而城防强，破关方能入州。占满地图上全部城关，方算统一；灭掉宿敌亦可先成一局。六年为限。"
 
 fun newGame(humanId: String): GameState {
     require(Content.forces.any { it.id == humanId })
@@ -101,21 +101,21 @@ fun GameState.cityState(id: String): CityState = cities.first { it.id == id }
 
 fun GameState.officerState(id: String): OfficerState = officers.first { it.id == id }
 
-private fun GameState.fail(message: String): GameState = copy(flash = message, rejected = true)
+internal fun GameState.fail(message: String): GameState = copy(flash = message, rejected = true)
 
-private fun GameState.withCity(city: CityState): GameState =
+internal fun GameState.withCity(city: CityState): GameState =
     copy(cities = cities.map { if (it.id == city.id) city else it })
 
-private fun GameState.withOfficer(officer: OfficerState): GameState =
+internal fun GameState.withOfficer(officer: OfficerState): GameState =
     copy(officers = officers.map { if (it.id == officer.id) officer else it })
 
-private fun GameState.spend(): GameState =
+internal fun GameState.spend(): GameState =
     if (actingId == humanId) copy(actionsLeft = actionsLeft - 1) else this
 
-private fun GameState.refresh(cityId: String): GameState {
+internal fun GameState.refresh(cityId: String): GameState {
     val city = cities.first { it.id == cityId }
     if (city.forceId == null) return withCity(city.copy(governorId = null))
-    val present = officers.filter { it.alive && it.cityId == cityId && it.forceId == city.forceId }
+    val present = officers.filter { it.alive && it.cityId == cityId && it.forceId == city.forceId && !isDeployed(it.id) }
     if (present.any { it.id == city.governorId }) return this
     val ruler = rulers[city.forceId]
     val next = when {
@@ -131,7 +131,7 @@ private fun GameState.owned(cityId: String): CityState? {
 }
 
 private fun GameState.governorStat(city: CityState, pick: (OfficerDef) -> Int): Pair<Int, String?> {
-    val present = officers.filter { it.alive && it.cityId == city.id && it.forceId == city.forceId }
+    val present = officers.filter { it.alive && it.cityId == city.id && it.forceId == city.forceId && !isDeployed(it.id) }
     val chosen = present.find { it.id == city.governorId } ?: present.maxByOrNull { pick(Content.officer(it.id)) }
     return if (chosen == null) 35 to null else pick(Content.officer(chosen.id)) to chosen.id
 }
@@ -195,6 +195,15 @@ private fun GameState.computeEnding(): Ending? {
     return null
 }
 
+internal fun GameState.settleEnding(): GameState {
+    if (rejected) return this
+    val ending = computeEnding() ?: return this
+    return copy(phase = Phase.END, queuedEnding = ending, rejected = false)
+}
+
+internal fun GameState.bestWar(ids: List<String>): String =
+    ids.maxBy { Content.officer(it).war + equipBonus(it, EquipDef::war) }
+
 private fun GameState.humanAlive(): Boolean {
     val id = rulers[humanId] ?: return false
     return officers.any { it.id == id && it.alive }
@@ -233,7 +242,7 @@ private fun acknowledge(state: GameState): GameState = when (state.phase) {
         }
     }
     Phase.REPORT -> state.copy(phase = Phase.PLAY)
-    Phase.PLAY, Phase.END -> state
+    Phase.PLAY, Phase.FIELD, Phase.END -> state
 }
 
 private fun endSeason(state: GameState): GameState {
@@ -344,6 +353,7 @@ private fun desert(state: GameState): GameState {
     val notes = mutableListOf<String>()
     for (officer in state.officers) {
         if (!officer.alive || officer.forceId == null || officer.cityId == null) continue
+        if (current.isDeployed(officer.id)) continue
         if (current.rulers[officer.forceId] == officer.id) continue
         val city = current.cities.first { it.id == officer.cityId }
         if (city.food > 0) continue
@@ -593,6 +603,18 @@ private val storyEvents = listOf(
 
 private fun applyCommand(state: GameState, command: Command): GameState {
     if (command is Command.Ack || command is Command.EndSeason) return state
+    if (command.isFieldOrder()) {
+        if (state.phase != Phase.FIELD) return state.fail("此刻没有战旗")
+        val next = when (command) {
+            is Command.FieldMove -> fieldMove(state, command)
+            is Command.FieldAttack -> fieldAttack(state, command)
+            is Command.FieldWithdraw -> fieldWithdraw(state, command)
+            is Command.FieldGarrison -> fieldGarrison(state, command)
+            Command.FieldEnd -> fieldEnd(state)
+            else -> state
+        }
+        return if (next.rejected) next else next.settleEnding()
+    }
     if (state.phase != Phase.PLAY) return state.fail("此刻无法下令")
     if (state.actingId == state.humanId && state.actionsLeft <= 0) return state.fail("行动点已用尽")
     return when (command) {
@@ -610,7 +632,13 @@ private fun applyCommand(state: GameState, command: Command): GameState {
         is Command.Gift -> gift(state, command)
         is Command.Sow -> sow(state, command)
         Command.Ack, Command.EndSeason -> state
+        is Command.FieldMove, is Command.FieldAttack, is Command.FieldWithdraw, is Command.FieldGarrison, Command.FieldEnd -> state
     }
+}
+
+private fun Command.isFieldOrder(): Boolean = when (this) {
+    is Command.FieldMove, is Command.FieldAttack, is Command.FieldWithdraw, is Command.FieldGarrison, Command.FieldEnd -> true
+    else -> false
 }
 
 private fun developCap(def: CityDef, field: Field): Int = when {
@@ -703,6 +731,7 @@ private fun appoint(state: GameState, command: Command.Appoint): GameState {
     val city = state.owned(command.cityId) ?: return state.fail("只能委任己方城")
     if (!officer.alive || officer.forceId != state.actingId || officer.cityId != city.id) return state.fail("武将不在此城")
     val post = if (Content.city(city.id).isPass) "关将" else "太守"
+    if (state.isDeployed(officer.id)) return state.fail("该将正在地图上")
     if (city.governorId == officer.id) return state.fail("已是$post")
     return state.spend()
         .withCity(city.copy(governorId = officer.id))
@@ -713,6 +742,7 @@ private fun appoint(state: GameState, command: Command.Appoint): GameState {
 private fun reward(state: GameState, command: Command.Reward): GameState {
     val officer = state.officers.find { it.id == command.officerId } ?: return state.fail("没有此人")
     if (!officer.alive || officer.forceId != state.actingId || officer.cityId == null) return state.fail("无法赏赐")
+    if (state.isDeployed(officer.id)) return state.fail("该将正在地图上")
     val city = state.owned(officer.cityId) ?: return state.fail("武将不在己方城")
     if (officer.loyalty >= 100) return state.fail("忠诚已满")
     if (city.gold < REWARD_COST) return state.fail("赏赐需要 $REWARD_COST 金")
@@ -727,6 +757,7 @@ private fun reward(state: GameState, command: Command.Reward): GameState {
 private fun moveOfficer(state: GameState, command: Command.MoveOfficer): GameState {
     val officer = state.officers.find { it.id == command.officerId } ?: return state.fail("没有此人")
     if (!officer.alive || officer.forceId != state.actingId || officer.cityId == null) return state.fail("无法调动")
+    if (state.isDeployed(officer.id)) return state.fail("该将正在地图上")
     if (!state.owned(officer.cityId).let { it != null }) return state.fail("武将不在己方城")
     val destination = state.owned(command.toCityId) ?: return state.fail("目的地不是己方城")
     if (officer.cityId == destination.id) return state.fail("已在此城")
@@ -740,7 +771,7 @@ private fun moveOfficer(state: GameState, command: Command.MoveOfficer): GameSta
         .afterAction()
 }
 
-private data class Side(
+internal data class Side(
     val name: String,
     val lead: Int,
     val war: Int,
@@ -750,7 +781,7 @@ private data class Side(
     val officerId: String? = null,
 )
 
-private fun GameState.combatSide(officerId: String): Side {
+internal fun GameState.combatSide(officerId: String): Side {
     val def = Content.officer(officerId)
     return Side(
         name = def.name,
@@ -763,6 +794,29 @@ private fun GameState.combatSide(officerId: String): Side {
     )
 }
 
+internal fun garrisonSide(pass: Boolean): Side = if (pass) {
+    Side("关卒", 58, 58, 42, Troop.SPEAR, named = false)
+} else {
+    Side("守军", 45, 45, 40, Troop.SPEAR, named = false)
+}
+
+internal fun GameState.armySide(army: FieldArmy): Side {
+    if (army.officerIds.isEmpty()) return garrisonSide(Content.city(army.originCityId).isPass)
+    return combatSide(bestWar(army.officerIds))
+}
+
+internal fun GameState.cityDefender(cityId: String): Side {
+    val city = cityState(cityId)
+    val present = officers.filter { it.alive && it.cityId == cityId && it.forceId == city.forceId && !isDeployed(it.id) }
+    val best = present.maxByOrNull { Content.officer(it.id).war + equipBonus(it.id, EquipDef::war) }
+    return if (best != null) combatSide(best.id) else garrisonSide(Content.city(cityId).isPass)
+}
+
+internal fun GameState.armyMoveRange(army: FieldArmy): Int {
+    val troop = if (army.officerIds.isEmpty()) Troop.SPEAR else Content.officer(bestWar(army.officerIds)).troop
+    return MapBoard.moveRange(troop)
+}
+
 private fun march(state: GameState, command: Command.March): GameState {
     val from = state.owned(command.fromId) ?: return state.fail("只能从己方城出兵")
     if (command.toId !in Content.city(from.id).links) return state.fail("道路不通")
@@ -770,7 +824,7 @@ private fun march(state: GameState, command: Command.March): GameState {
     val ids = command.officerIds.distinct()
     if (ids.isEmpty()) return state.fail("需要主将")
     val valid = ids.all { id ->
-        state.officers.any { it.id == id && it.alive && it.forceId == state.actingId && it.cityId == from.id }
+        state.officers.any { it.id == id && it.alive && it.forceId == state.actingId && it.cityId == from.id && !state.isDeployed(id) }
     }
     if (!valid) return state.fail("主将不在出发城")
     if (command.troops < 100 || command.troops > from.troops) return state.fail("出征兵力不足")
@@ -788,95 +842,12 @@ private fun march(state: GameState, command: Command.March): GameState {
             .afterAction()
     }
     if (target.forceId != null && state.alliedWith(target.forceId)) return state.fail("已是盟友，不能进攻")
-    val atkId = ids.maxBy { Content.officer(it).war + state.equipBonus(it, EquipDef::war) }
-    val defenders = state.officers.filter { it.alive && it.cityId == target.id && it.forceId == target.forceId }
-    val defOfficer = defenders.maxByOrNull { Content.officer(it.id).war + state.equipBonus(it.id, EquipDef::war) }
-    val targetDef = Content.city(target.id)
-    val defender = defOfficer?.let { state.combatSide(it.id) }
-        ?: if (targetDef.isPass) Side("关卒", 58, 58, 42, Troop.SPEAR, named = false)
-        else Side("守军", 45, 45, 40, Troop.SPEAR, named = false)
-    val attacker = state.combatSide(atkId)
-    val effectiveDefense = target.defense + targetDef.passBonus
-    val clash = resolveClash(
-        attacker = attacker,
-        defender = defender,
-        atkTroops = command.troops,
-        defTroops = target.troops,
-        defense = effectiveDefense,
-        plan = command.plan,
-        duel = command.duel && defender.named,
-        random = Random(state.rng),
-    )
-    val interactive = state.actingId == state.humanId
-    var current = state.spend().copy(rng = state.rng + 1)
-    val fromLeft = from.troops - command.troops
-    val targetName = targetDef.name
-    val lines = mutableListOf(
-        "${Content.city(from.id).name}出兵 ${command.troops}，方针${command.plan.cname()}。",
-        "守军 ${target.troops}，城防 $effectiveDefense" +
-            if (targetDef.isPass) "（关防+${targetDef.passBonus}）。" else "。",
-    )
-    if (beats(attacker.troop, defender.troop)) lines += "我军${attacker.troop.cname()}克制对方${defender.troop.cname()}。"
-    else if (beats(defender.troop, attacker.troop)) lines += "对方${defender.troop.cname()}克制我军${attacker.troop.cname()}。"
-    val atkSkills = Content.skillsOf(atkId).map { it.name }
-    if (atkSkills.isNotEmpty()) lines += "${attacker.name}触发${atkSkills.joinToString("、")}。"
-    val defId = defender.officerId
-    if (defId != null) {
-        val defSkills = Content.skillsOf(defId).map { it.name }
-        if (defSkills.isNotEmpty()) lines += "${defender.name}触发${defSkills.joinToString("、")}。"
-    }
-    if (clash.duelLine != null) lines += clash.duelLine
-    lines += "交战结束，我军余 ${clash.atkLeft}，守军余 ${if (clash.taken) 0 else clash.defLeft}。"
-    if (!clash.taken) {
-        current = current.withCity(from.copy(troops = fromLeft + clash.atkLeft))
-        current = current.withCity(target.copy(troops = clash.defLeft))
-        lines += "没能攻下$targetName。"
-        val flash = "进攻${targetName}失利，损兵 ${command.troops - clash.atkLeft}"
-        val view = if (interactive) BattleView(targetName, lines, won = false) else null
-        return current.copy(flash = flash, battle = view, phase = if (interactive) Phase.BATTLE else current.phase).afterAction()
-    }
-    current = current.withCity(from.copy(troops = fromLeft))
-    current = current.withCity(target.copy(forceId = state.actingId, troops = clash.atkLeft, governorId = null))
-    for (id in ids) {
-        val officer = current.officers.first { it.id == id }
-        current = current.withOfficer(officer.copy(cityId = target.id))
-    }
-    val oldForce = target.forceId
-    var died = false
-    if (oldForce != null) {
-        val rulerId = state.rulers[oldForce]
-        for (defenderOfficer in defenders) {
-            if (defenderOfficer.id == rulerId) {
-                current = current.withOfficer(defenderOfficer.copy(alive = false, forceId = null, cityId = null))
-                died = true
-                lines += "${Content.officer(defenderOfficer.id).name}战死。"
-            } else {
-                current = current.withOfficer(defenderOfficer.copy(forceId = state.actingId, loyalty = 42))
-                lines += "${Content.officer(defenderOfficer.id).name}归降。"
-            }
-        }
-    }
-    current = current.refresh(from.id).refresh(target.id)
-    if (died && oldForce != null && oldForce != state.humanId) {
-        val before = current.rulers[oldForce]
-        current = current.succession(oldForce)
-        val heir = current.rulers[oldForce]
-        if (heir != null && heir != before) lines += "${Content.officer(heir).name}继领${Content.force(oldForce).name}残部。"
-        if (heir == null) lines += "${Content.force(oldForce).name}覆灭。"
-    }
-    lines += "$targetName 已落入我军之手。"
-    val flash = "攻克$targetName，损兵 ${command.troops - clash.atkLeft}"
-    val view = if (interactive) BattleView(targetName, lines, won = true) else null
-    return current.copy(
-        flash = flash,
-        battle = view,
-        phase = if (interactive) Phase.BATTLE else current.phase,
-    ).afterAction()
+    return openField(state, command, from, ids).let { if (it.rejected) it else it.settleEnding() }
 }
 
-private data class Clash(val atkLeft: Int, val defLeft: Int, val taken: Boolean, val duelLine: String?)
+internal data class Exchange(val atkLeft: Int, val defLeft: Int, val duelLine: String?)
 
-private fun beats(a: Troop, b: Troop): Boolean =
+internal fun beats(a: Troop, b: Troop): Boolean =
     (a == Troop.CAVALRY && b == Troop.BOW) ||
         (a == Troop.BOW && b == Troop.SPEAR) ||
         (a == Troop.SPEAR && b == Troop.CAVALRY)
@@ -896,7 +867,7 @@ private fun sidePower(troops: Int, side: Side, defense: Int, defending: Boolean,
     return power.coerceAtLeast(1.0)
 }
 
-private fun resolveClash(
+internal fun exchange(
     attacker: Side,
     defender: Side,
     atkTroops: Int,
@@ -905,10 +876,10 @@ private fun resolveClash(
     plan: Plan,
     duel: Boolean,
     random: Random,
-): Clash {
+): Exchange {
     var duelLine: String? = null
     var duelAtk: Boolean? = null
-    if (duel) {
+    if (duel && attacker.named && defender.named) {
         var atkWins = 0
         var defWins = 0
         val atkBonus = skillFlat(attacker.officerId, SkillHook.DUEL_WAR_BONUS)
@@ -928,11 +899,9 @@ private fun resolveClash(
     val ratio = atkPower / defPower
     val atkRate = (0.33 / ratio).coerceIn(0.06, 0.72)
     val defRate = (0.36 * ratio).coerceIn(0.06, 0.9)
-    var atkLeft = (atkTroops * (1 - atkRate)).toInt().coerceAtLeast(0)
+    val atkLeft = (atkTroops * (1 - atkRate)).toInt().coerceAtLeast(0)
     val defLeft = (defTroops * (1 - defRate)).toInt().coerceAtLeast(0)
-    val taken = defLeft <= 0 || (ratio >= 1.2 && defRate >= 0.45)
-    if (taken) atkLeft = atkLeft.coerceAtLeast(1)
-    return Clash(atkLeft, if (taken) 0 else defLeft, taken, duelLine)
+    return Exchange(atkLeft, defLeft, duelLine)
 }
 
 private fun propose(state: GameState, command: Command.Propose): GameState {
@@ -1034,7 +1003,7 @@ private fun bestAttack(state: GameState, forceId: String, mine: List<CityState>)
     for (from in mine) {
         val sent = from.troops * 55 / 100
         if (sent < 100) continue
-        val officers = state.officers.filter { it.alive && it.forceId == forceId && it.cityId == from.id }
+        val officers = state.officers.filter { it.alive && it.forceId == forceId && it.cityId == from.id && !state.isDeployed(it.id) }
         if (officers.isEmpty()) continue
         for (neighbor in Content.city(from.id).links) {
             val target = state.cities.first { it.id == neighbor }
@@ -1073,7 +1042,7 @@ private fun reinforce(state: GameState, forceId: String, mine: List<CityState>):
     val from = stock.maxByOrNull { it.troops } ?: return null
     val to = border.filter { it.id in Content.city(from.id).links }.minByOrNull { it.troops } ?: return null
     if (from.troops <= to.troops + 800) return null
-    val officers = state.officers.filter { it.alive && it.forceId == forceId && it.cityId == from.id }
+    val officers = state.officers.filter { it.alive && it.forceId == forceId && it.cityId == from.id && !state.isDeployed(it.id) }
     if (officers.isEmpty()) return null
     val ruler = state.rulers[forceId]
     val leader = officers.firstOrNull { it.id != ruler } ?: officers.first()

@@ -41,15 +41,23 @@ import androidx.compose.ui.unit.sp
 import com.example.threeking.domain.Command
 import com.example.threeking.domain.Content
 import com.example.threeking.domain.Field
+import com.example.threeking.domain.FieldArmy
 import com.example.threeking.domain.GameState
+import com.example.threeking.domain.MapBoard
 import com.example.threeking.domain.Phase
 import com.example.threeking.domain.Plan
+import com.example.threeking.domain.armyMoveRange
+import com.example.threeking.domain.blockedFor
+import com.example.threeking.domain.cell
 import com.example.threeking.domain.cityState
 import com.example.threeking.domain.cname
 import com.example.threeking.domain.dateLabel
 import com.example.threeking.domain.humanRelation
 import com.example.threeking.domain.isAllied
+import com.example.threeking.domain.isDeployed
 import com.example.threeking.domain.officerState
+import com.example.threeking.domain.relKey
+import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.runtime.mutableFloatStateOf
@@ -99,7 +107,7 @@ fun GameScreen(
                     )
                 }
             }
-            WorldMap(state, selectedId) { selectedId = it }
+            WorldMap(state, selectedId, onCommand) { selectedId = it }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -113,9 +121,10 @@ fun GameScreen(
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
+                if (state.phase == Phase.FIELD) FieldBar(state, onCommand)
                 val current = selectedId
                 if (current == null) {
-                    Text("点选地图上的城池。己方城可内政，相邻敌城可出征。")
+                    Text("点选地图上的城池。己方城可内政，相邻敌城可出征。出征后在这张图上走位。")
                 } else {
                     CityPanel(state, current, playing, onCommand, onDetail = { detailId = it })
                 }
@@ -163,9 +172,21 @@ private fun Overlay(state: GameState, onCommand: (Command) -> Unit, onExit: () -
 }
 
 @Composable
-private fun WorldMap(state: GameState, selectedId: String?, onSelect: (String) -> Unit) {
+private fun WorldMap(
+    state: GameState,
+    selectedId: String?,
+    onCommand: (Command) -> Unit,
+    onSelect: (String) -> Unit,
+) {
     val labelPx = with(LocalDensity.current) { 11.sp.toPx() }
     val hit = with(LocalDensity.current) { 28.dp.toPx() }
+    val humanArmy = if (state.phase == Phase.FIELD) state.armies.firstOrNull { it.forceId == state.humanId } else null
+    val reachable = if (humanArmy != null && !humanArmy.moved && !humanArmy.attacked) {
+        MapBoard.reachable(humanArmy.cell(), state.armyMoveRange(humanArmy), state.blockedFor(humanArmy))
+    } else {
+        emptySet()
+    }
+    val attackable = attackCells(state, humanArmy)
     var scale by remember { mutableFloatStateOf(1.15f) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
@@ -184,20 +205,41 @@ private fun WorldMap(state: GameState, selectedId: String?, onSelect: (String) -
                     offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
                 }
             }
-            .pointerInput(state.turn, selectedId, scale, offsetX, offsetY) {
+            .pointerInput(state.phase, state.armies, reachable, attackable, selectedId, scale, offsetX, offsetY) {
                 detectTapGestures { offset ->
                     val width = size.width.toFloat()
                     val height = size.height.toFloat()
                     val world = screenToMap(offset, width, height, scale, offsetX, offsetY)
-                    val found = Content.cities.minByOrNull { city ->
-                        val dx = mapX(city.x, width) - world.x
-                        val dy = mapY(city.y, height) - world.y
-                        dx * dx + dy * dy
-                    } ?: return@detectTapGestures
-                    val dx = mapX(found.x, width) - world.x
-                    val dy = mapY(found.y, height) - world.y
+                    val cell = cellAt(world, width, height)
+                    val center = cellCenter(cell, width, height)
+                    val dx = center.x - world.x
+                    val dy = center.y - world.y
                     val radius = hit / scale
-                    if (dx * dx + dy * dy <= radius * radius) onSelect(found.id)
+                    val onCell = dx * dx + dy * dy <= radius * radius
+                    val army = state.armies.firstOrNull { it.forceId == state.humanId }
+                    if (state.phase == Phase.FIELD && army != null && onCell && cell in attackable) {
+                        onCommand(Command.FieldAttack(army.id, cell.col, cell.row))
+                        return@detectTapGestures
+                    }
+                    if (state.phase == Phase.FIELD && army != null && onCell && cell in reachable) {
+                        onCommand(Command.FieldMove(army.id, cell.col, cell.row))
+                        return@detectTapGestures
+                    }
+                    val cityId = if (onCell) MapBoard.cityAt(cell) else null
+                    if (cityId != null) {
+                        onSelect(cityId)
+                        return@detectTapGestures
+                    }
+                    val found = Content.cities.minByOrNull { city ->
+                        val cx = cellCenter(MapBoard.cellOf(city.id), width, height)
+                        val ox = cx.x - world.x
+                        val oy = cx.y - world.y
+                        ox * ox + oy * oy
+                    } ?: return@detectTapGestures
+                    val mark = cellCenter(MapBoard.cellOf(found.id), width, height)
+                    val ox = mark.x - world.x
+                    val oy = mark.y - world.y
+                    if (ox * ox + oy * oy <= radius * radius) onSelect(found.id)
                 }
             },
     ) {
@@ -208,23 +250,23 @@ private fun WorldMap(state: GameState, selectedId: String?, onSelect: (String) -
                 scale(scale, scale, pivot = Offset(size.width / 2f, size.height / 2f))
             }) {
                 drawChinaOutline(size)
-                Content.cities.forEach { city ->
-                    city.links.forEach { link ->
-                        if (city.id < link) {
-                            val other = Content.city(link)
-                            val passRoad = city.isPass || other.isPass
-                            drawLine(
-                                color = if (passRoad) Color(0xFFB08A4A) else Color(0xFF8A7048),
-                                start = Offset(mapX(city.x, size.width), mapY(city.y, size.height)),
-                                end = Offset(mapX(other.x, size.width), mapY(other.y, size.height)),
-                                strokeWidth = if (passRoad) 3.2f else 2f,
-                            )
-                        }
+                val stepX = cellCenter(MapBoard.Cell(1, 0), size.width, size.height).x -
+                    cellCenter(MapBoard.Cell(0, 0), size.width, size.height).x
+                val stepY = cellCenter(MapBoard.Cell(0, 1), size.width, size.height).y -
+                    cellCenter(MapBoard.Cell(0, 0), size.width, size.height).y
+                val tile = Size(stepX * 0.86f, stepY * 0.86f)
+                MapBoard.walkable.forEach { cell ->
+                    val center = cellCenter(cell, size.width, size.height)
+                    val tint = when {
+                        cell in attackable -> Color(0x66A33B32)
+                        cell in reachable -> Color(0x664C8A5A)
+                        else -> Color(0x332A2118)
                     }
+                    drawRect(tint, topLeft = Offset(center.x - tile.width / 2f, center.y - tile.height / 2f), size = tile)
                 }
                 Content.cities.forEach { def ->
                     val owned = state.cityState(def.id)
-                    val center = Offset(mapX(def.x, size.width), mapY(def.y, size.height))
+                    val center = cellCenter(MapBoard.cellOf(def.id), size.width, size.height)
                     val forceTint = forceColor(owned.forceId)
                     if (def.id == selectedId) {
                         if (def.kind == CityKind.PASS) drawPassMark(center, 26f, Color(0xFFC6A15B))
@@ -245,7 +287,7 @@ private fun WorldMap(state: GameState, selectedId: String?, onSelect: (String) -
                         drawContext.canvas.nativeCanvas.drawText(
                             def.name,
                             center.x,
-                            center.y + 30f,
+                            center.y + 22f,
                             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                 this.color = android.graphics.Color.parseColor("#F3E6C8")
                                 textAlign = Paint.Align.CENTER
@@ -254,9 +296,82 @@ private fun WorldMap(state: GameState, selectedId: String?, onSelect: (String) -
                         )
                     }
                 }
+                state.armies.forEach { army ->
+                    val center = cellCenter(army.cell(), size.width, size.height)
+                    val onCity = MapBoard.cityAt(army.cell()) != null
+                    val mark = if (onCity) center + Offset(10f, -12f) else center
+                    drawCircle(Color(0xFF1C140E), radius = 11f, center = mark)
+                    drawCircle(forceColor(army.forceId), radius = 8f, center = mark)
+                    val who = if (army.officerIds.isEmpty()) "军" else Content.officer(army.officerIds.first()).name.take(1)
+                    drawContext.canvas.nativeCanvas.drawText(
+                        who,
+                        mark.x,
+                        mark.y + 16f,
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.parseColor("#F3E6C8")
+                            textAlign = Paint.Align.CENTER
+                            textSize = labelPx * 0.8f
+                        },
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun FieldBar(state: GameState, onCommand: (Command) -> Unit) {
+    val army = state.armies.firstOrNull { it.forceId == state.humanId }
+    Text("战旗走位：绿格可走，红格可攻。只有城内守军被打光才占城。", color = Color(0xFFE4D3B0))
+    if (army == null) {
+        Text("你的部队已经不在图上。")
+        ActButton("结束走位") { onCommand(Command.FieldEnd) }
+        return
+    }
+    val leaderId = army.officerIds.firstOrNull()
+    val leader = if (leaderId == null) "守军" else Content.officer(leaderId).name
+    val troop = if (leaderId == null) "枪兵" else Content.officer(leaderId).troop.cname()
+    Text("$leader  $troop  兵力 ${army.troops}  方针${army.plan.cname()}  目标${Content.city(army.targetCityId).name}")
+    val recent = state.battle?.lines.orEmpty().takeLast(4)
+    if (recent.isNotEmpty()) {
+        Text(recent.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+    }
+    val here = MapBoard.cityAt(army.cell())
+    val canGarrison = here != null && state.cityState(here).forceId == army.forceId
+    ScrollButtons {
+        ActButton("结束回合", emphasize = true) { onCommand(Command.FieldEnd) }
+        ActButton("撤退") { onCommand(Command.FieldWithdraw(army.id)) }
+        ActButton("驻军", enabled = canGarrison) { onCommand(Command.FieldGarrison(army.id)) }
+    }
+}
+
+private fun attackCells(state: GameState, army: FieldArmy?): Set<MapBoard.Cell> {
+    if (army == null || army.attacked) return emptySet()
+    val here = army.cell()
+    val cells = mutableSetOf<MapBoard.Cell>()
+    for (other in state.armies) {
+        if (other.forceId != army.forceId && MapBoard.adjacent(here, other.cell())) cells += other.cell()
+    }
+    for (city in Content.cities) {
+        val cell = MapBoard.cellOf(city.id)
+        if (!MapBoard.adjacent(here, cell)) continue
+        val owned = state.cityState(city.id)
+        if (owned.forceId == army.forceId) continue
+        if (owned.forceId != null && relKey(state.humanId, owned.forceId) in state.alliances) continue
+        cells += cell
+    }
+    return cells
+}
+
+private fun cellCenter(cell: MapBoard.Cell, width: Float, height: Float): Offset =
+    Offset(mapX(MapBoard.normX(cell.col), width), mapY(MapBoard.normY(cell.row), height))
+
+private fun cellAt(world: Offset, width: Float, height: Float): MapBoard.Cell {
+    val nx = ((world.x / width) - 0.08f) / 0.84f
+    val ny = ((world.y / height) - 0.08f) / 0.84f
+    val col = (nx * (MapBoard.COLS - 1)).roundToInt().coerceIn(0, MapBoard.COLS - 1)
+    val row = (ny * (MapBoard.ROWS - 1)).roundToInt().coerceIn(0, MapBoard.ROWS - 1)
+    return MapBoard.Cell(col, row)
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChinaOutline(size: Size) {
@@ -332,7 +447,7 @@ private fun CityPanel(
         "农 ${city.agri}   商 ${city.commerce}   防 ${city.defense}" +
             if (def.isPass) "  关防+${def.passBonus}" else "",
     )
-    val people = state.officers.filter { it.alive && it.cityId == cityId }
+    val people = state.officers.filter { it.alive && it.cityId == cityId && !state.isDeployed(it.id) }
     if (people.isEmpty()) {
         Text("城中没有命名武将。", modifier = Modifier.padding(top = 6.dp))
     } else {
@@ -461,7 +576,7 @@ private fun MarchPanel(
     val from = state.cityState(fromId)
     val target = state.cityState(toId)
     val friendly = target.forceId == state.humanId
-    val officers = state.officers.filter { it.alive && it.forceId == state.humanId && it.cityId == fromId }
+    val officers = state.officers.filter { it.alive && it.forceId == state.humanId && it.cityId == fromId && !state.isDeployed(it.id) }
     val targetName = Content.city(toId).name
     val choices = listOf(
         "半数" to from.troops / 2,
@@ -507,7 +622,7 @@ private fun MarchPanel(
         }
     }
     ScrollButtons {
-        ActButton(if (friendly) "出兵" else "开战", enabled && picked.isNotEmpty()) {
+        ActButton(if (friendly) "出兵" else "上图走位", enabled && picked.isNotEmpty()) {
             onCommand(Command.March(fromId, toId, picked.toList(), troops, plan, duel && !friendly))
             onClose()
         }
