@@ -1,0 +1,37 @@
+package com.example.threeking.ink
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class MapDataTest {
+    @Test
+    fun sitesStayOnLandAndHexesRoundTrip() {
+        val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
+        assertEquals(60, sites.size)
+        assertEquals(42, sites.count { it.kind == SiteKind.CITY })
+        assertEquals(10, sites.count { it.kind == SiteKind.PASS })
+        assertEquals(8, sites.count { it.kind == SiteKind.PORT })
+        for (site in sites) assertTrue(site.name, Geo.landAt(site.x, site.y))
+
+        val by = sites.associateBy { it.id }
+        TerrainField.roads = sites.flatMap { site ->
+            site.links.filter { it > site.id }.mapNotNull { link ->
+                by[link]?.let { TerrainField.Seg(site.x, site.y, it.x, it.y) }
+            }
+        }
+        TerrainField.ports = sites.filter { it.kind == SiteKind.PORT }.map { it.x to it.y }
+        val grid = HexGrid()
+        assertTrue("格子太少 ${grid.cells.size}", grid.cells.size in 2000..8000)
+        assertTrue(grid.cells.any { it.terrain == Terrain.MOUNTAIN })
+        assertTrue(grid.cells.any { it.terrain == Terrain.WATER })
+        assertTrue(grid.cells.any { it.terrain == Terrain.FOREST })
+        assertTrue(grid.cells.any { it.terrain == Terrain.PLANK })
+        assertTrue(grid.cells.any { it.terrain == Terrain.FORD })
+        val sample = grid.cells[grid.cells.size / 3]
+        val (q, r) = grid.worldToAxial(sample.x, sample.y)
+        assertEquals(sample.q, q)
+        assertEquals(sample.r, r)
+    }
+}

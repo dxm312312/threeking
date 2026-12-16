@@ -5,6 +5,11 @@
 /build
 app/build/
 /out/
+core/build/
+desktop/build/
+app/src/main/jniLibs/
+tools/fonts/
+tools/.pydeps/
 /captures
 .externalNativeBuild
 .cxx

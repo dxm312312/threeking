@@ -21,4 +21,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "ThreeKing"
 include(":app")
+include(":core")
+include(":desktop")
  
