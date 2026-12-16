@@ -1,0 +1,2032 @@
+{
+  "snapshot": "建安五年春，官渡起兵前",
+  "snapshotDetail": "曹操已灭吕布、迎天子在许。袁绍据河北。刘备复据小沛。孙权领江东（孙策按演义死于是年四月，开局作已故）。刘表、刘璋、马腾、张鲁各守荆、益、凉、汉中。张绣已降曹。已故者不开局；未登场者或未出生、或尚幼、或要等多年后才进演义情节。",
+  "count": 225,
+  "officers": [
+    {
+      "id": "bao_xin",
+      "name": "鲍信",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "濮阳",
+      "note": ""
+    },
+    {
+      "id": "bu_zhi",
+      "name": "步骘",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "合浦",
+      "note": "建安五年交州方向尚未由他坐镇，人仍在江东体系。城暂用合浦表示南边。"
+    },
+    {
+      "id": "cai_he",
+      "name": "蔡和",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "江夏",
+      "note": ""
+    },
+    {
+      "id": "cai_mao",
+      "name": "蔡瑁",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "襄阳",
+      "note": ""
+    },
+    {
+      "id": "cai_zhong",
+      "name": "蔡中",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "江夏",
+      "note": ""
+    },
+    {
+      "id": "cao_cao",
+      "name": "曹操",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "许昌",
+      "note": ""
+    },
+    {
+      "id": "cao_chun",
+      "name": "曹纯",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "虎牢关",
+      "note": ""
+    },
+    {
+      "id": "cao_hong",
+      "name": "曹洪",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "汝南",
+      "note": ""
+    },
+    {
+      "id": "cao_pi",
+      "name": "曹丕",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "许昌",
+      "note": "建安五年只十三岁，在许昌家中，不开局带兵。"
+    },
+    {
+      "id": "cao_ren",
+      "name": "曹仁",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "濮阳",
+      "note": ""
+    },
+    {
+      "id": "cao_xiu",
+      "name": "曹休",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "谯",
+      "note": "建安五年他约二十二岁，尚未独当一面。开局不作可搜到的成名将。"
+    },
+    {
+      "id": "cao_zhang",
+      "name": "曹彰",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "晋阳",
+      "note": "建安五年约十一岁，未登场。"
+    },
+    {
+      "id": "cao_zhen",
+      "name": "曹真",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "长安",
+      "note": "建安五年他约十五岁上下，尚未统兵。若按十六岁才可搜，这里作未到独当一面，记在野但不建议开局登用。改未登场更干净。"
+    },
+    {
+      "id": "cao_zhi",
+      "name": "曹植",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "许昌",
+      "note": "建安五年只八岁，未登场。"
+    },
+    {
+      "id": "chen_deng",
+      "name": "陈登",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "下邳",
+      "note": ""
+    },
+    {
+      "id": "chen_gong",
+      "name": "陈宫",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "下邳",
+      "note": ""
+    },
+    {
+      "id": "chen_gui",
+      "name": "陈珪",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "下邳",
+      "note": "字汉瑜沿用旧册，正文未见。"
+    },
+    {
+      "id": "chen_lin",
+      "name": "陈琳",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "北海",
+      "note": ""
+    },
+    {
+      "id": "chen_qun",
+      "name": "陈群",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "宛",
+      "note": "建安五年他在荆州或中原士人圈，尚未主持九品。记在野。"
+    },
+    {
+      "id": "chen_tai",
+      "name": "陈泰",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "安定",
+      "note": ""
+    },
+    {
+      "id": "chen_wu",
+      "name": "陈武",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "chen_zhen",
+      "name": "陈震",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "下邳",
+      "note": ""
+    },
+    {
+      "id": "cheng_pu",
+      "name": "程普",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "cheng_yi",
+      "name": "成宜",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "安定",
+      "note": ""
+    },
+    {
+      "id": "cheng_yu",
+      "name": "程昱",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "许昌",
+      "note": ""
+    },
+    {
+      "id": "chunyu_qiong",
+      "name": "淳于琼",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "平原",
+      "note": ""
+    },
+    {
+      "id": "deng_ai",
+      "name": "邓艾",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "安定",
+      "note": "建安五年只三岁，未登场。"
+    },
+    {
+      "id": "deng_xian",
+      "name": "邓贤",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "deng_zhi",
+      "name": "邓芝",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "成都",
+      "note": "建安五年他人在益州，尚未出使。"
+    },
+    {
+      "id": "dian_wei",
+      "name": "典韦",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "宛",
+      "note": "宛城护主战死，建安五年已不在世。旧册仍把他放在曹营，这里按时间改成已故。"
+    },
+    {
+      "id": "ding_feng",
+      "name": "丁奉",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "会稽",
+      "note": "建安五年尚幼，未登场。"
+    },
+    {
+      "id": "ding_yuan",
+      "name": "丁原",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "晋阳",
+      "note": ""
+    },
+    {
+      "id": "dong_cheng",
+      "name": "董承",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "许昌",
+      "note": "建安五年春衣带诏事已发或将发。开局可把他放在许昌，身份是汉室国舅，不属于曹操心腹。状态记在野于许昌。"
+    },
+    {
+      "id": "dong_xi",
+      "name": "董袭",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "庐江",
+      "note": ""
+    },
+    {
+      "id": "dong_yun",
+      "name": "董允",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "永安",
+      "note": "字休昭沿用旧册，正文未见。建安五年尚幼。"
+    },
+    {
+      "id": "dong_zhao",
+      "name": "董昭",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "洛阳",
+      "note": ""
+    },
+    {
+      "id": "dong_zhuo",
+      "name": "董卓",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "长安",
+      "note": ""
+    },
+    {
+      "id": "du_yu",
+      "name": "杜预",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "襄阳",
+      "note": "字元凯沿用旧册，正文未见。"
+    },
+    {
+      "id": "fa_zheng",
+      "name": "法正",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "成都",
+      "note": "建安五年他在益州，尚未奉迎刘备，故仍挂刘璋名下。"
+    },
+    {
+      "id": "fei_yi",
+      "name": "费祎",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "江夏",
+      "note": "建安五年尚在荆楚在野。"
+    },
+    {
+      "id": "fu_shiren",
+      "name": "傅士仁",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "江夏",
+      "note": "建安五年尚未守公安。人可在荆州在野。"
+    },
+    {
+      "id": "gan_ning",
+      "name": "甘宁",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "庐江",
+      "note": "建安五年前后他在江夏黄祖处或已游离，尚未成为孙权心腹。开局放庐江一带在野。"
+    },
+    {
+      "id": "gao_gan",
+      "name": "高干",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "晋阳",
+      "note": "字元才沿用旧册，正文未见。"
+    },
+    {
+      "id": "gao_lan",
+      "name": "高览",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "北海",
+      "note": ""
+    },
+    {
+      "id": "gao_shun",
+      "name": "高顺",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "下邳",
+      "note": ""
+    },
+    {
+      "id": "gongsun_zan",
+      "name": "公孙瓒",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "北平",
+      "note": "字伯圭沿用旧册，正文未见伯圭、伯珪。城名北平不在现有四十城里，是幽州方向的建议。"
+    },
+    {
+      "id": "gu_yong",
+      "name": "顾雍",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "guan_ping",
+      "name": "关平",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "小沛",
+      "note": "演义在关羽千里走单骑时写关定把儿子关平过继给他，约在建安五年奔走途中。开局春尚未入伙。"
+    },
+    {
+      "id": "guan_xing",
+      "name": "关兴",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "小沛",
+      "note": ""
+    },
+    {
+      "id": "guan_yu",
+      "name": "关羽",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "小沛",
+      "note": ""
+    },
+    {
+      "id": "guo_huai",
+      "name": "郭淮",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "安定",
+      "note": "生年按约十三岁计，建安五年尚未统兵。"
+    },
+    {
+      "id": "guo_jia",
+      "name": "郭嘉",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "许昌",
+      "note": ""
+    },
+    {
+      "id": "guo_si",
+      "name": "郭汜",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "长安",
+      "note": ""
+    },
+    {
+      "id": "guo_tu",
+      "name": "郭图",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "邺",
+      "note": ""
+    },
+    {
+      "id": "han_dang",
+      "name": "韩当",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "会稽",
+      "note": ""
+    },
+    {
+      "id": "han_hao",
+      "name": "韩浩",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "宛",
+      "note": "字元嗣沿用旧册，正文未写此字。"
+    },
+    {
+      "id": "han_meng",
+      "name": "韩猛",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "北海",
+      "note": ""
+    },
+    {
+      "id": "han_song",
+      "name": "韩嵩",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "新野",
+      "note": ""
+    },
+    {
+      "id": "han_sui",
+      "name": "韩遂",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "安定",
+      "note": ""
+    },
+    {
+      "id": "han_xuan",
+      "name": "韩玄",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "长沙",
+      "note": ""
+    },
+    {
+      "id": "hao_zhao",
+      "name": "郝昭",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "潼关",
+      "note": "陈仓成名在诸葛亮北伐时。建安五年他人应在关西，尚未出名，记在野。"
+    },
+    {
+      "id": "he_jin",
+      "name": "何进",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "洛阳",
+      "note": "字遂高沿用旧册，正文未见。"
+    },
+    {
+      "id": "hua_tuo",
+      "name": "华佗",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "谯",
+      "note": ""
+    },
+    {
+      "id": "hua_xin",
+      "name": "华歆",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "宛",
+      "note": ""
+    },
+    {
+      "id": "hua_xiong",
+      "name": "华雄",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "虎牢关",
+      "note": ""
+    },
+    {
+      "id": "huang_gai",
+      "name": "黄盖",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "会稽",
+      "note": ""
+    },
+    {
+      "id": "huang_quan",
+      "name": "黄权",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "huang_zhong",
+      "name": "黄忠",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "长沙",
+      "note": ""
+    },
+    {
+      "id": "huang_zu",
+      "name": "黄祖",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "江夏",
+      "note": ""
+    },
+    {
+      "id": "huangfu_song",
+      "name": "皇甫嵩",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "谯",
+      "note": ""
+    },
+    {
+      "id": "huo_jun",
+      "name": "霍峻",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "阳平关",
+      "note": ""
+    },
+    {
+      "id": "ji_ling",
+      "name": "纪灵",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "寿春",
+      "note": ""
+    },
+    {
+      "id": "jia_xu",
+      "name": "贾诩",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "宛",
+      "note": "张绣已于建安四年降曹，贾诩随他在宛、许之间。"
+    },
+    {
+      "id": "jian_yong",
+      "name": "简雍",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "小沛",
+      "note": ""
+    },
+    {
+      "id": "jiang_ji",
+      "name": "蒋济",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "谯",
+      "note": "建安五年尚未成为核心谋臣。"
+    },
+    {
+      "id": "jiang_qin",
+      "name": "蒋钦",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "庐江",
+      "note": ""
+    },
+    {
+      "id": "jiang_wan",
+      "name": "蒋琬",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "新野",
+      "note": "建安五年他约二十岁，在荆州在野，尚未入蜀。"
+    },
+    {
+      "id": "jiang_wei",
+      "name": "姜维",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "天水",
+      "note": "建安五年尚未出生。"
+    },
+    {
+      "id": "ju_shou",
+      "name": "沮授",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "邺",
+      "note": ""
+    },
+    {
+      "id": "kan_ze",
+      "name": "阚泽",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "会稽",
+      "note": ""
+    },
+    {
+      "id": "kong_rong",
+      "name": "孔融",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "北海",
+      "note": ""
+    },
+    {
+      "id": "kuai_liang",
+      "name": "蒯良",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "新野",
+      "note": ""
+    },
+    {
+      "id": "kuai_yue",
+      "name": "蒯越",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "江陵",
+      "note": ""
+    },
+    {
+      "id": "lei_tong",
+      "name": "雷铜",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "剑阁",
+      "note": ""
+    },
+    {
+      "id": "li_dian",
+      "name": "李典",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "汝南",
+      "note": ""
+    },
+    {
+      "id": "li_hui",
+      "name": "李恢",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "li_jue",
+      "name": "李傕",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "长安",
+      "note": ""
+    },
+    {
+      "id": "li_ru",
+      "name": "李儒",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "长安",
+      "note": ""
+    },
+    {
+      "id": "li_su",
+      "name": "李肃",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "虎牢关",
+      "note": ""
+    },
+    {
+      "id": "li_tong",
+      "name": "李通",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "新野",
+      "note": "建安五年他已在曹操一边活动于汝南，旧册写成在野。这里仍记在野于新野、汝南之间，建议可视为曹军外围。"
+    },
+    {
+      "id": "li_yan",
+      "name": "李严",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "liao_hua",
+      "name": "廖化",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "襄阳",
+      "note": "建安五年他尚未成为关羽部将，人在荆襄一带在野。"
+    },
+    {
+      "id": "ling_bao",
+      "name": "泠苞",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "ling_tong",
+      "name": "凌统",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "建业",
+      "note": "建安五年只十一岁。其父凌操尚在。"
+    },
+    {
+      "id": "liu_ba",
+      "name": "刘巴",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "liu_bei",
+      "name": "刘备",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "小沛",
+      "note": "中平元年二十八岁，原文可推生年。开局复据小沛，关张在侧。"
+    },
+    {
+      "id": "liu_biao",
+      "name": "刘表",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "襄阳",
+      "note": ""
+    },
+    {
+      "id": "liu_cong",
+      "name": "刘琮",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "襄阳",
+      "note": "建安五年约十岁，人在襄阳蔡氏身边，尚不能领兵，故未登场。"
+    },
+    {
+      "id": "liu_feng",
+      "name": "刘封",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "小沛",
+      "note": "罗侯寇氏之子，刘备收为义子约在荆州时期，建安五年尚未发生。"
+    },
+    {
+      "id": "liu_kui",
+      "name": "刘璝",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "剑阁",
+      "note": ""
+    },
+    {
+      "id": "liu_qi",
+      "name": "刘琦",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "江夏",
+      "note": ""
+    },
+    {
+      "id": "liu_shan",
+      "name": "刘禅",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "小沛",
+      "note": "建安五年尚未出生。长坂坡被赵云救出是后来的事。"
+    },
+    {
+      "id": "liu_yan",
+      "name": "刘焉",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "成都",
+      "note": "字君郎沿用旧册，正文未见。"
+    },
+    {
+      "id": "liu_yao",
+      "name": "刘繇",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "庐江",
+      "note": ""
+    },
+    {
+      "id": "liu_ye",
+      "name": "刘晔",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "谯",
+      "note": ""
+    },
+    {
+      "id": "liu_zhang",
+      "name": "刘璋",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "lu_bu",
+      "name": "吕布",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "下邳",
+      "note": ""
+    },
+    {
+      "id": "lu_fan",
+      "name": "吕范",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "lu_meng",
+      "name": "吕蒙",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "lu_su",
+      "name": "鲁肃",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "lu_xun",
+      "name": "陆逊",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "吴郡",
+      "note": "建安五年约十七岁，在吴郡尚未出仕。不开局当大都督使用。"
+    },
+    {
+      "id": "lu_zhi",
+      "name": "卢植",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "晋阳",
+      "note": "字子干沿用旧册，正文未见。"
+    },
+    {
+      "id": "ma_chao",
+      "name": "马超",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "天水",
+      "note": ""
+    },
+    {
+      "id": "ma_dai",
+      "name": "马岱",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "安定",
+      "note": ""
+    },
+    {
+      "id": "ma_liang",
+      "name": "马良",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "江陵",
+      "note": "建安五年只十三岁，未登场。"
+    },
+    {
+      "id": "ma_su",
+      "name": "马谡",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "新野",
+      "note": "建安五年只十岁，未登场。"
+    },
+    {
+      "id": "ma_teng",
+      "name": "马腾",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "天水",
+      "note": ""
+    },
+    {
+      "id": "ma_tie",
+      "name": "马铁",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "安定",
+      "note": ""
+    },
+    {
+      "id": "ma_xiu",
+      "name": "马休",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "安定",
+      "note": ""
+    },
+    {
+      "id": "ma_zhong",
+      "name": "马忠",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "合浦",
+      "note": "演义里另有吴将马忠在临沮擒关羽。同名不另立卡，本卡只收蜀将马忠。吴将事迹见总览。"
+    },
+    {
+      "id": "man_chong",
+      "name": "满宠",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "宛",
+      "note": ""
+    },
+    {
+      "id": "mao_jie",
+      "name": "毛玠",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "汝南",
+      "note": ""
+    },
+    {
+      "id": "meng_da",
+      "name": "孟达",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "meng_huo",
+      "name": "孟获",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "建宁",
+      "note": "南征在建兴三年。建安五年未登场。城名建宁不在现有四十城里。"
+    },
+    {
+      "id": "mi_fang",
+      "name": "糜芳",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "下邳",
+      "note": ""
+    },
+    {
+      "id": "mi_heng",
+      "name": "祢衡",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "许昌",
+      "note": ""
+    },
+    {
+      "id": "mi_zhu",
+      "name": "糜竺",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "小沛",
+      "note": ""
+    },
+    {
+      "id": "niu_jin",
+      "name": "牛金",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "宛",
+      "note": "建安五年他已是曹仁一系的战将，不按在野。"
+    },
+    {
+      "id": "pan_zhang",
+      "name": "潘璋",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "濡须口",
+      "note": ""
+    },
+    {
+      "id": "pang_de",
+      "name": "庞德",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "安定",
+      "note": "建安五年他仍在马超、韩遂一边，尚未归曹。"
+    },
+    {
+      "id": "pang_ji",
+      "name": "逢纪",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "邺",
+      "note": "字元图只在正文出现一次，可作字。"
+    },
+    {
+      "id": "pang_tong",
+      "name": "庞统",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "江陵",
+      "note": ""
+    },
+    {
+      "id": "peng_yang",
+      "name": "彭羕",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "qiao_zhou",
+      "name": "谯周",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "qin_mi",
+      "name": "秦宓",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "qu_yi",
+      "name": "麴义",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "晋阳",
+      "note": ""
+    },
+    {
+      "id": "shen_pei",
+      "name": "审配",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "南皮",
+      "note": ""
+    },
+    {
+      "id": "sima_hui",
+      "name": "司马徽",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "襄阳",
+      "note": ""
+    },
+    {
+      "id": "sima_shi",
+      "name": "司马师",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "洛阳",
+      "note": ""
+    },
+    {
+      "id": "sima_yi",
+      "name": "司马懿",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "洛阳",
+      "note": "建安五年他二十一岁，在河内温县一带，尚未被曹操征辟。人可放在洛阳乡里，但是未出仕。"
+    },
+    {
+      "id": "sima_zhao",
+      "name": "司马昭",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "洛阳",
+      "note": ""
+    },
+    {
+      "id": "sun_ce",
+      "name": "孙策",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "吴郡",
+      "note": "按演义死于建安五年四月，官渡剧本以孙权为江东之主，开局作已故。"
+    },
+    {
+      "id": "sun_huan",
+      "name": "孙桓",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "sun_jian",
+      "name": "孙坚",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "sun_qian",
+      "name": "孙乾",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "小沛",
+      "note": ""
+    },
+    {
+      "id": "sun_quan",
+      "name": "孙权",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "sun_shangxiang",
+      "name": "孙夫人",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "建业",
+      "note": "正文没有孙尚香三字，只称孙夫人，并写女名仁。开局尚未嫁刘备，人在建业。"
+    },
+    {
+      "id": "taishi_ci",
+      "name": "太史慈",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "会稽",
+      "note": ""
+    },
+    {
+      "id": "tao_qian",
+      "name": "陶谦",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "下邳",
+      "note": ""
+    },
+    {
+      "id": "tian_feng",
+      "name": "田丰",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "晋阳",
+      "note": ""
+    },
+    {
+      "id": "wang_lang",
+      "name": "王朗",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "会稽",
+      "note": "字景兴沿用旧册，正文未见。建安五年他已败给孙策，流落在外，记在野。"
+    },
+    {
+      "id": "wang_ping",
+      "name": "王平",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "上庸",
+      "note": "建安五年他尚未显名，人在巴山、上庸一带在野。"
+    },
+    {
+      "id": "wang_yun",
+      "name": "王允",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "长安",
+      "note": "字子师沿用旧册，正文未见。"
+    },
+    {
+      "id": "wei_yan",
+      "name": "魏延",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "长沙",
+      "note": "建安五年他在长沙韩玄军中，尚未归刘备。记在野。"
+    },
+    {
+      "id": "wen_chou",
+      "name": "文丑",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "南皮",
+      "note": "延津战死于关羽之手，同样在建安五年。开局按开战前仍在袁军。"
+    },
+    {
+      "id": "wen_pin",
+      "name": "文聘",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "襄阳",
+      "note": ""
+    },
+    {
+      "id": "wu_lan",
+      "name": "吴兰",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "葭萌关",
+      "note": ""
+    },
+    {
+      "id": "wu_yi",
+      "name": "吴懿",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "永安",
+      "note": ""
+    },
+    {
+      "id": "xiahou_ba",
+      "name": "夏侯霸",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "安定",
+      "note": "建安五年约十二岁，未登场。"
+    },
+    {
+      "id": "xiahou_dun",
+      "name": "夏侯惇",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "陈留",
+      "note": ""
+    },
+    {
+      "id": "xiahou_yuan",
+      "name": "夏侯渊",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "陈留",
+      "note": ""
+    },
+    {
+      "id": "xiao_qiao",
+      "name": "小乔",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "吴郡",
+      "note": "正文里她没有独立行动，只作为周瑜之妻出现在铜雀台赋的风波中。旧册已收，故保留。建安五年已嫁周瑜。"
+    },
+    {
+      "id": "xin_pi",
+      "name": "辛毗",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "北海",
+      "note": ""
+    },
+    {
+      "id": "xin_ping",
+      "name": "辛评",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "晋阳",
+      "note": "字仲治沿用旧册，正文未见。"
+    },
+    {
+      "id": "xu_chu",
+      "name": "许褚",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "濮阳",
+      "note": ""
+    },
+    {
+      "id": "xu_huang",
+      "name": "徐晃",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "长安",
+      "note": "建安五年他已随曹操，不按在野搜索。旧册写在野，这里改到关中一线的曹军。"
+    },
+    {
+      "id": "xu_jing",
+      "name": "许靖",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "xu_sheng",
+      "name": "徐盛",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "xu_shu",
+      "name": "徐庶",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "新野",
+      "note": ""
+    },
+    {
+      "id": "xu_you",
+      "name": "许攸",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "邺",
+      "note": ""
+    },
+    {
+      "id": "xun_you",
+      "name": "荀攸",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "许昌",
+      "note": ""
+    },
+    {
+      "id": "xun_yu",
+      "name": "荀彧",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "许昌",
+      "note": ""
+    },
+    {
+      "id": "yan_baihu",
+      "name": "严白虎",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "yan_liang",
+      "name": "颜良",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "邺",
+      "note": "白马之战死于关羽刀下，发生在建安五年。开局若定在起兵之初，他仍在袁绍军中。"
+    },
+    {
+      "id": "yan_pu",
+      "name": "阎圃",
+      "status": "在职",
+      "forceId": "lu",
+      "forceName": "张鲁",
+      "city": "汉中",
+      "note": ""
+    },
+    {
+      "id": "yan_yan",
+      "name": "严颜",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "葭萌关",
+      "note": ""
+    },
+    {
+      "id": "yang_ang",
+      "name": "杨昂",
+      "status": "在职",
+      "forceId": "lu",
+      "forceName": "张鲁",
+      "city": "阳平关",
+      "note": ""
+    },
+    {
+      "id": "yang_hu",
+      "name": "羊祜",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "襄阳",
+      "note": ""
+    },
+    {
+      "id": "yang_qiu",
+      "name": "杨秋",
+      "status": "在职",
+      "forceId": "ma",
+      "forceName": "马腾",
+      "city": "安定",
+      "note": ""
+    },
+    {
+      "id": "yang_ren",
+      "name": "杨任",
+      "status": "在职",
+      "forceId": "lu",
+      "forceName": "张鲁",
+      "city": "阳平关",
+      "note": ""
+    },
+    {
+      "id": "yang_song",
+      "name": "杨松",
+      "status": "在职",
+      "forceId": "lu",
+      "forceName": "张鲁",
+      "city": "汉中",
+      "note": ""
+    },
+    {
+      "id": "yang_xiu",
+      "name": "杨修",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "许昌",
+      "note": "建安五年他太年轻，未登场。"
+    },
+    {
+      "id": "yang_yi",
+      "name": "杨仪",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "襄阳",
+      "note": "字威公沿用旧册，正文未见。"
+    },
+    {
+      "id": "yi_ji",
+      "name": "伊籍",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "新野",
+      "note": "建安五年他在荆州，尚未随刘备长驻。"
+    },
+    {
+      "id": "yu_fan",
+      "name": "虞翻",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "会稽",
+      "note": ""
+    },
+    {
+      "id": "yu_jin",
+      "name": "于禁",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "宛",
+      "note": ""
+    },
+    {
+      "id": "yuan_shang",
+      "name": "袁尚",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "邺",
+      "note": ""
+    },
+    {
+      "id": "yuan_shao",
+      "name": "袁绍",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "邺",
+      "note": ""
+    },
+    {
+      "id": "yuan_shu",
+      "name": "袁术",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "寿春",
+      "note": ""
+    },
+    {
+      "id": "yuan_tan",
+      "name": "袁谭",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "南皮",
+      "note": ""
+    },
+    {
+      "id": "yuan_xi",
+      "name": "袁熙",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "北海",
+      "note": ""
+    },
+    {
+      "id": "yue_jin",
+      "name": "乐进",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "谯",
+      "note": ""
+    },
+    {
+      "id": "zang_ba",
+      "name": "臧霸",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "谯",
+      "note": ""
+    },
+    {
+      "id": "zhang_bao",
+      "name": "张苞",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "小沛",
+      "note": ""
+    },
+    {
+      "id": "zhang_fei",
+      "name": "张飞",
+      "status": "在职",
+      "forceId": "liu",
+      "forceName": "刘备",
+      "city": "小沛",
+      "note": "正文作字翼德，旧册写作益德，这里改从原文。"
+    },
+    {
+      "id": "zhang_he",
+      "name": "张郃",
+      "status": "在职",
+      "forceId": "yuan",
+      "forceName": "袁绍",
+      "city": "平原",
+      "note": "字儁乂沿用旧册。这部演义正文没写出这个字。建安五年他仍在袁绍帐下，官渡后才归曹。"
+    },
+    {
+      "id": "zhang_hong",
+      "name": "张纮",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "zhang_jiao",
+      "name": "张角",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "邺",
+      "note": ""
+    },
+    {
+      "id": "zhang_liao",
+      "name": "张辽",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "洛阳",
+      "note": ""
+    },
+    {
+      "id": "zhang_lu",
+      "name": "张鲁",
+      "status": "在职",
+      "forceId": "lu",
+      "forceName": "张鲁",
+      "city": "汉中",
+      "note": ""
+    },
+    {
+      "id": "zhang_ni",
+      "name": "张嶷",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "永安",
+      "note": "字伯岐沿用旧册，正文未见。"
+    },
+    {
+      "id": "zhang_ren",
+      "name": "张任",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "zhang_song",
+      "name": "张松",
+      "status": "在职",
+      "forceId": "zhang",
+      "forceName": "刘璋",
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "zhang_xiu",
+      "name": "张绣",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "宛",
+      "note": ""
+    },
+    {
+      "id": "zhang_yi",
+      "name": "张翼",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "永安",
+      "note": "字伯恭沿用旧册，正文未见。"
+    },
+    {
+      "id": "zhang_yun",
+      "name": "张允",
+      "status": "在职",
+      "forceId": "biao",
+      "forceName": "刘表",
+      "city": "新野",
+      "note": ""
+    },
+    {
+      "id": "zhang_zhao",
+      "name": "张昭",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "zhao_yun",
+      "name": "赵云",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "平原",
+      "note": "演义里他与刘备失散后，在古城一带才重新会合，约在建安五年奔走途中，开局不放入小沛编制。"
+    },
+    {
+      "id": "zhen_ji",
+      "name": "甄氏",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "邺",
+      "note": "正文称甄氏，不称甄姬。建安五年她在袁绍家，袁熙之妻。"
+    },
+    {
+      "id": "zhong_hui",
+      "name": "钟会",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "长安",
+      "note": ""
+    },
+    {
+      "id": "zhong_yao",
+      "name": "钟繇",
+      "status": "在职",
+      "forceId": "cao",
+      "forceName": "曹操",
+      "city": "长安",
+      "note": "字元常沿用旧册，正文未写此字。"
+    },
+    {
+      "id": "zhou_cang",
+      "name": "周仓",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "小沛",
+      "note": "投关羽在过五关前后。开局仍当黄巾余部在野。"
+    },
+    {
+      "id": "zhou_fang",
+      "name": "周鲂",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "建业",
+      "note": "字子昭沿用旧册，正文未见。"
+    },
+    {
+      "id": "zhou_tai",
+      "name": "周泰",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "zhou_yu",
+      "name": "周瑜",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "zhu_huan",
+      "name": "朱桓",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "建业",
+      "note": "建安五年他已成年，尚未成名，记在野。"
+    },
+    {
+      "id": "zhu_jun",
+      "name": "朱儁",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "汝南",
+      "note": "字公伟沿用旧册，正文未见。"
+    },
+    {
+      "id": "zhu_ran",
+      "name": "朱然",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "建业",
+      "note": "字义封沿用旧册，正文未见。建安五年他十八岁，尚未独镇，记在野。"
+    },
+    {
+      "id": "zhu_rong",
+      "name": "祝融",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "建宁",
+      "note": "南征时才出场。"
+    },
+    {
+      "id": "zhu_zhi",
+      "name": "朱治",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "吴郡",
+      "note": ""
+    },
+    {
+      "id": "zhuge_jin",
+      "name": "诸葛瑾",
+      "status": "在职",
+      "forceId": "sun",
+      "forceName": "孙权",
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "zhuge_ke",
+      "name": "诸葛恪",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "建业",
+      "note": ""
+    },
+    {
+      "id": "zhuge_liang",
+      "name": "诸葛亮",
+      "status": "在野",
+      "forceId": null,
+      "forceName": null,
+      "city": "襄阳",
+      "note": ""
+    },
+    {
+      "id": "zhuge_zhan",
+      "name": "诸葛瞻",
+      "status": "未登场",
+      "forceId": null,
+      "forceName": null,
+      "city": "成都",
+      "note": ""
+    },
+    {
+      "id": "zu_mao",
+      "name": "祖茂",
+      "status": "已故",
+      "forceId": null,
+      "forceName": null,
+      "city": "吴郡",
+      "note": ""
+    }
+  ]
+}

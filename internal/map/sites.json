@@ -1,0 +1,994 @@
+{
+  "scenario": "guandu-200",
+  "year": 200,
+  "coord": "与旧版同一套 0..1，西小东大，北小南大。",
+  "counts": {
+    "CITY": 42,
+    "PASS": 10,
+    "PORT": 8
+  },
+  "sites": [
+    {
+      "id": "ye",
+      "name": "邺",
+      "kind": "CITY",
+      "x": 0.58,
+      "y": 0.14,
+      "region": "ji",
+      "tier": 1,
+      "startForce": "yuan",
+      "note": "",
+      "links": [
+        "beiping",
+        "jinyang",
+        "nanpi",
+        "pingyuan"
+      ]
+    },
+    {
+      "id": "nanpi",
+      "name": "南皮",
+      "kind": "CITY",
+      "x": 0.68,
+      "y": 0.18,
+      "region": "ji",
+      "tier": 2,
+      "startForce": "yuan",
+      "note": "",
+      "links": [
+        "beihai",
+        "beiping",
+        "pingyuan",
+        "ye"
+      ]
+    },
+    {
+      "id": "pingyuan",
+      "name": "平原",
+      "kind": "CITY",
+      "x": 0.6,
+      "y": 0.26,
+      "region": "ji",
+      "tier": 2,
+      "startForce": "yuan",
+      "note": "",
+      "links": [
+        "baima",
+        "beihai",
+        "nanpi",
+        "puyang",
+        "ye"
+      ]
+    },
+    {
+      "id": "beihai",
+      "name": "北海",
+      "kind": "CITY",
+      "x": 0.76,
+      "y": 0.22,
+      "region": "you",
+      "tier": 2,
+      "startForce": "yuan",
+      "note": "",
+      "links": [
+        "nanpi",
+        "pingyuan",
+        "xiangping",
+        "xiapi"
+      ]
+    },
+    {
+      "id": "jinyang",
+      "name": "晋阳",
+      "kind": "CITY",
+      "x": 0.48,
+      "y": 0.1,
+      "region": "bing",
+      "tier": 2,
+      "startForce": "yuan",
+      "note": "",
+      "links": [
+        "anding",
+        "ye"
+      ]
+    },
+    {
+      "id": "puyang",
+      "name": "濮阳",
+      "kind": "CITY",
+      "x": 0.56,
+      "y": 0.34,
+      "region": "yan",
+      "tier": 2,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "baima",
+        "chenliu",
+        "pingyuan",
+        "xiaopei"
+      ]
+    },
+    {
+      "id": "chenliu",
+      "name": "陈留",
+      "kind": "CITY",
+      "x": 0.52,
+      "y": 0.42,
+      "region": "yan",
+      "tier": 2,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "guandu",
+        "hulao",
+        "puyang",
+        "qiao",
+        "xuchang"
+      ]
+    },
+    {
+      "id": "xuchang",
+      "name": "许昌",
+      "kind": "CITY",
+      "x": 0.54,
+      "y": 0.5,
+      "region": "yu",
+      "tier": 1,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "chenliu",
+        "guandu",
+        "qiao",
+        "runan",
+        "wan",
+        "xiaopei"
+      ]
+    },
+    {
+      "id": "xiaopei",
+      "name": "小沛",
+      "kind": "CITY",
+      "x": 0.68,
+      "y": 0.38,
+      "region": "xu",
+      "tier": 2,
+      "startForce": "liu",
+      "note": "",
+      "links": [
+        "puyang",
+        "xiapi",
+        "xuchang"
+      ]
+    },
+    {
+      "id": "xiapi",
+      "name": "下邳",
+      "kind": "CITY",
+      "x": 0.78,
+      "y": 0.4,
+      "region": "xu",
+      "tier": 2,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "beihai",
+        "shouchun",
+        "xiaopei"
+      ]
+    },
+    {
+      "id": "shouchun",
+      "name": "寿春",
+      "kind": "CITY",
+      "x": 0.7,
+      "y": 0.52,
+      "region": "yang",
+      "tier": 2,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "qiao",
+        "ruxu",
+        "xiapi"
+      ]
+    },
+    {
+      "id": "qiao",
+      "name": "谯",
+      "kind": "CITY",
+      "x": 0.62,
+      "y": 0.46,
+      "region": "yu",
+      "tier": 2,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "chenliu",
+        "shouchun",
+        "xuchang"
+      ]
+    },
+    {
+      "id": "runan",
+      "name": "汝南",
+      "kind": "CITY",
+      "x": 0.58,
+      "y": 0.56,
+      "region": "yu",
+      "tier": 2,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "wan",
+        "xinye",
+        "xuchang"
+      ]
+    },
+    {
+      "id": "luoyang",
+      "name": "洛阳",
+      "kind": "CITY",
+      "x": 0.4,
+      "y": 0.4,
+      "region": "sili",
+      "tier": 1,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "hulao",
+        "mengjin",
+        "tongguan"
+      ]
+    },
+    {
+      "id": "changan",
+      "name": "长安",
+      "kind": "CITY",
+      "x": 0.28,
+      "y": 0.42,
+      "region": "sili",
+      "tier": 1,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "anding",
+        "sanguan",
+        "tongguan",
+        "wuguan",
+        "yangping"
+      ]
+    },
+    {
+      "id": "wan",
+      "name": "宛",
+      "kind": "CITY",
+      "x": 0.48,
+      "y": 0.56,
+      "region": "nanyang",
+      "tier": 2,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "runan",
+        "wuguan",
+        "xuchang"
+      ]
+    },
+    {
+      "id": "tianshui",
+      "name": "天水",
+      "kind": "CITY",
+      "x": 0.16,
+      "y": 0.34,
+      "region": "liang",
+      "tier": 2,
+      "startForce": "ma",
+      "note": "",
+      "links": [
+        "anding",
+        "qishan",
+        "sanguan",
+        "wuwei",
+        "yangping"
+      ]
+    },
+    {
+      "id": "anding",
+      "name": "安定",
+      "kind": "CITY",
+      "x": 0.22,
+      "y": 0.28,
+      "region": "liang",
+      "tier": 2,
+      "startForce": "ma",
+      "note": "",
+      "links": [
+        "changan",
+        "jinyang",
+        "tianshui",
+        "wuwei"
+      ]
+    },
+    {
+      "id": "hanzhong",
+      "name": "汉中",
+      "kind": "CITY",
+      "x": 0.3,
+      "y": 0.58,
+      "region": "hanzhong",
+      "tier": 1,
+      "startForce": "lu",
+      "note": "",
+      "links": [
+        "jiameng",
+        "jianmen",
+        "shangyong",
+        "yangping"
+      ]
+    },
+    {
+      "id": "chengdu",
+      "name": "成都",
+      "kind": "CITY",
+      "x": 0.16,
+      "y": 0.74,
+      "region": "yi",
+      "tier": 1,
+      "startForce": "zhang",
+      "note": "",
+      "links": [
+        "jiameng",
+        "jiangzhou",
+        "jianmen",
+        "yongan",
+        "zitong"
+      ]
+    },
+    {
+      "id": "yongan",
+      "name": "永安",
+      "kind": "CITY",
+      "x": 0.34,
+      "y": 0.72,
+      "region": "yi",
+      "tier": 2,
+      "startForce": "zhang",
+      "note": "",
+      "links": [
+        "chengdu",
+        "jiameng",
+        "jiangling",
+        "jiangzhou",
+        "yiling"
+      ]
+    },
+    {
+      "id": "shangyong",
+      "name": "上庸",
+      "kind": "CITY",
+      "x": 0.38,
+      "y": 0.62,
+      "region": "jing",
+      "tier": 2,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "hanzhong",
+        "xiangyang"
+      ]
+    },
+    {
+      "id": "xiangyang",
+      "name": "襄阳",
+      "kind": "CITY",
+      "x": 0.48,
+      "y": 0.64,
+      "region": "jing",
+      "tier": 1,
+      "startForce": "biao",
+      "note": "",
+      "links": [
+        "jiangling",
+        "jiangxia",
+        "shangyong",
+        "xinye"
+      ]
+    },
+    {
+      "id": "jiangling",
+      "name": "江陵",
+      "kind": "CITY",
+      "x": 0.52,
+      "y": 0.74,
+      "region": "jing",
+      "tier": 2,
+      "startForce": "biao",
+      "note": "",
+      "links": [
+        "baqiu",
+        "changsha",
+        "chibi",
+        "jiangxia",
+        "wuling",
+        "xiangyang",
+        "yiling",
+        "yongan"
+      ]
+    },
+    {
+      "id": "changsha",
+      "name": "长沙",
+      "kind": "CITY",
+      "x": 0.56,
+      "y": 0.84,
+      "region": "jing",
+      "tier": 2,
+      "startForce": "biao",
+      "note": "",
+      "links": [
+        "baqiu",
+        "guiyang",
+        "hepu",
+        "jiangling",
+        "lingling",
+        "wuling"
+      ]
+    },
+    {
+      "id": "guiyang",
+      "name": "桂阳",
+      "kind": "CITY",
+      "x": 0.54,
+      "y": 0.9,
+      "region": "jing",
+      "tier": 2,
+      "startForce": "biao",
+      "note": "",
+      "links": [
+        "changsha",
+        "hepu",
+        "lingling"
+      ]
+    },
+    {
+      "id": "xinye",
+      "name": "新野",
+      "kind": "CITY",
+      "x": 0.5,
+      "y": 0.58,
+      "region": "jing",
+      "tier": 2,
+      "startForce": "biao",
+      "note": "",
+      "links": [
+        "runan",
+        "wuguan",
+        "xiangyang"
+      ]
+    },
+    {
+      "id": "jiangxia",
+      "name": "江夏",
+      "kind": "CITY",
+      "x": 0.6,
+      "y": 0.68,
+      "region": "jing",
+      "tier": 2,
+      "startForce": "biao",
+      "note": "",
+      "links": [
+        "chaisang",
+        "chibi",
+        "jiangling",
+        "jianye",
+        "lujiang",
+        "xiakou",
+        "xiangyang"
+      ]
+    },
+    {
+      "id": "wu",
+      "name": "吴郡",
+      "kind": "CITY",
+      "x": 0.82,
+      "y": 0.68,
+      "region": "yang",
+      "tier": 1,
+      "startForce": "sun",
+      "note": "",
+      "links": [
+        "jianye",
+        "jingkou",
+        "kuaiji"
+      ]
+    },
+    {
+      "id": "kuaiji",
+      "name": "会稽",
+      "kind": "CITY",
+      "x": 0.88,
+      "y": 0.78,
+      "region": "yang",
+      "tier": 2,
+      "startForce": "sun",
+      "note": "",
+      "links": [
+        "wu"
+      ]
+    },
+    {
+      "id": "jianye",
+      "name": "建业",
+      "kind": "CITY",
+      "x": 0.74,
+      "y": 0.62,
+      "region": "yang",
+      "tier": 2,
+      "startForce": "sun",
+      "note": "",
+      "links": [
+        "caishi",
+        "chaisang",
+        "jiangxia",
+        "jingkou",
+        "lujiang",
+        "ruxu",
+        "wu"
+      ]
+    },
+    {
+      "id": "lujiang",
+      "name": "庐江",
+      "kind": "CITY",
+      "x": 0.66,
+      "y": 0.6,
+      "region": "yang",
+      "tier": 2,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "chaisang",
+        "jiangxia",
+        "jianye",
+        "ruxu"
+      ]
+    },
+    {
+      "id": "hepu",
+      "name": "合浦",
+      "kind": "CITY",
+      "x": 0.46,
+      "y": 0.96,
+      "region": "jiao",
+      "tier": 2,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "changsha",
+        "guiyang",
+        "yunnan"
+      ]
+    },
+    {
+      "id": "xiangping",
+      "name": "襄平",
+      "kind": "CITY",
+      "x": 0.84,
+      "y": 0.18,
+      "region": "liaodong",
+      "tier": 2,
+      "startForce": null,
+      "note": "辽东",
+      "links": [
+        "beihai",
+        "beiping"
+      ]
+    },
+    {
+      "id": "beiping",
+      "name": "北平",
+      "kind": "CITY",
+      "x": 0.68,
+      "y": 0.1,
+      "region": "you",
+      "tier": 2,
+      "startForce": null,
+      "note": "幽州北境",
+      "links": [
+        "nanpi",
+        "xiangping",
+        "ye"
+      ]
+    },
+    {
+      "id": "wuwei",
+      "name": "武威",
+      "kind": "CITY",
+      "x": 0.1,
+      "y": 0.27,
+      "region": "liang",
+      "tier": 3,
+      "startForce": null,
+      "note": "河西",
+      "links": [
+        "anding",
+        "tianshui"
+      ]
+    },
+    {
+      "id": "chaisang",
+      "name": "柴桑",
+      "kind": "CITY",
+      "x": 0.64,
+      "y": 0.66,
+      "region": "yang",
+      "tier": 2,
+      "startForce": null,
+      "note": "江州上游",
+      "links": [
+        "caishi",
+        "jiangxia",
+        "jianye",
+        "lujiang"
+      ]
+    },
+    {
+      "id": "wuling",
+      "name": "武陵",
+      "kind": "CITY",
+      "x": 0.46,
+      "y": 0.8,
+      "region": "jing",
+      "tier": 2,
+      "startForce": null,
+      "note": "荆南",
+      "links": [
+        "changsha",
+        "jiangling"
+      ]
+    },
+    {
+      "id": "lingling",
+      "name": "零陵",
+      "kind": "CITY",
+      "x": 0.48,
+      "y": 0.9,
+      "region": "jing",
+      "tier": 3,
+      "startForce": null,
+      "note": "荆南",
+      "links": [
+        "changsha",
+        "guiyang",
+        "yunnan"
+      ]
+    },
+    {
+      "id": "zitong",
+      "name": "梓潼",
+      "kind": "CITY",
+      "x": 0.18,
+      "y": 0.68,
+      "region": "yi",
+      "tier": 3,
+      "startForce": null,
+      "note": "入蜀",
+      "links": [
+        "chengdu",
+        "jianmen"
+      ]
+    },
+    {
+      "id": "jiangzhou",
+      "name": "江州",
+      "kind": "CITY",
+      "x": 0.26,
+      "y": 0.78,
+      "region": "yi",
+      "tier": 2,
+      "startForce": null,
+      "note": "巴地",
+      "links": [
+        "chengdu",
+        "yongan",
+        "yunnan"
+      ]
+    },
+    {
+      "id": "yunnan",
+      "name": "云南",
+      "kind": "CITY",
+      "x": 0.24,
+      "y": 0.88,
+      "region": "nanzhong",
+      "tier": 3,
+      "startForce": null,
+      "note": "南中",
+      "links": [
+        "hepu",
+        "jiangzhou",
+        "lingling"
+      ]
+    },
+    {
+      "id": "hulao",
+      "name": "虎牢关",
+      "kind": "PASS",
+      "x": 0.46,
+      "y": 0.42,
+      "region": "sili",
+      "tier": 3,
+      "startForce": "cao",
+      "note": "",
+      "links": [
+        "chenliu",
+        "luoyang",
+        "mengjin"
+      ]
+    },
+    {
+      "id": "tongguan",
+      "name": "潼关",
+      "kind": "PASS",
+      "x": 0.34,
+      "y": 0.4,
+      "region": "sili",
+      "tier": 3,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "changan",
+        "luoyang"
+      ]
+    },
+    {
+      "id": "yangping",
+      "name": "阳平关",
+      "kind": "PASS",
+      "x": 0.28,
+      "y": 0.52,
+      "region": "hanzhong",
+      "tier": 3,
+      "startForce": "lu",
+      "note": "",
+      "links": [
+        "changan",
+        "hanzhong",
+        "qishan",
+        "tianshui"
+      ]
+    },
+    {
+      "id": "jianmen",
+      "name": "剑阁",
+      "kind": "PASS",
+      "x": 0.22,
+      "y": 0.66,
+      "region": "yi",
+      "tier": 3,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "chengdu",
+        "hanzhong",
+        "zitong"
+      ]
+    },
+    {
+      "id": "jiameng",
+      "name": "葭萌关",
+      "kind": "PASS",
+      "x": 0.26,
+      "y": 0.68,
+      "region": "yi",
+      "tier": 3,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "chengdu",
+        "hanzhong",
+        "yongan"
+      ]
+    },
+    {
+      "id": "wuguan",
+      "name": "武关",
+      "kind": "PASS",
+      "x": 0.4,
+      "y": 0.52,
+      "region": "nanyang",
+      "tier": 3,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "changan",
+        "wan",
+        "xinye"
+      ]
+    },
+    {
+      "id": "ruxu",
+      "name": "濡须口",
+      "kind": "PASS",
+      "x": 0.7,
+      "y": 0.58,
+      "region": "yang",
+      "tier": 3,
+      "startForce": null,
+      "note": "",
+      "links": [
+        "jianye",
+        "lujiang",
+        "shouchun"
+      ]
+    },
+    {
+      "id": "sanguan",
+      "name": "散关",
+      "kind": "PASS",
+      "x": 0.22,
+      "y": 0.44,
+      "region": "sili",
+      "tier": 3,
+      "startForce": null,
+      "note": "陈仓道口",
+      "links": [
+        "changan",
+        "tianshui"
+      ]
+    },
+    {
+      "id": "qishan",
+      "name": "祁山",
+      "kind": "PASS",
+      "x": 0.18,
+      "y": 0.46,
+      "region": "liang",
+      "tier": 3,
+      "startForce": null,
+      "note": "陇右入汉中",
+      "links": [
+        "tianshui",
+        "yangping"
+      ]
+    },
+    {
+      "id": "yiling",
+      "name": "夷陵",
+      "kind": "PASS",
+      "x": 0.42,
+      "y": 0.75,
+      "region": "jing",
+      "tier": 3,
+      "startForce": null,
+      "note": "三峡东口",
+      "links": [
+        "jiangling",
+        "yongan"
+      ]
+    },
+    {
+      "id": "baima",
+      "name": "白马",
+      "kind": "PORT",
+      "x": 0.63,
+      "y": 0.3,
+      "region": "ji",
+      "tier": 2,
+      "startForce": null,
+      "note": "黄河渡口",
+      "links": [
+        "pingyuan",
+        "puyang"
+      ]
+    },
+    {
+      "id": "mengjin",
+      "name": "孟津",
+      "kind": "PORT",
+      "x": 0.42,
+      "y": 0.34,
+      "region": "sili",
+      "tier": 2,
+      "startForce": null,
+      "note": "黄河渡口",
+      "links": [
+        "hulao",
+        "luoyang"
+      ]
+    },
+    {
+      "id": "guandu",
+      "name": "官渡",
+      "kind": "PORT",
+      "x": 0.55,
+      "y": 0.33,
+      "region": "yan",
+      "tier": 2,
+      "startForce": null,
+      "note": "黄河渡口",
+      "links": [
+        "chenliu",
+        "xuchang"
+      ]
+    },
+    {
+      "id": "xiakou",
+      "name": "夏口",
+      "kind": "PORT",
+      "x": 0.6,
+      "y": 0.76,
+      "region": "jing",
+      "tier": 2,
+      "startForce": null,
+      "note": "汉水入江",
+      "links": [
+        "chibi",
+        "jiangxia"
+      ]
+    },
+    {
+      "id": "chibi",
+      "name": "赤壁",
+      "kind": "PORT",
+      "x": 0.56,
+      "y": 0.78,
+      "region": "jing",
+      "tier": 2,
+      "startForce": null,
+      "note": "长江江防",
+      "links": [
+        "jiangling",
+        "jiangxia",
+        "xiakou"
+      ]
+    },
+    {
+      "id": "baqiu",
+      "name": "巴丘",
+      "kind": "PORT",
+      "x": 0.5,
+      "y": 0.81,
+      "region": "jing",
+      "tier": 2,
+      "startForce": null,
+      "note": "洞庭入口",
+      "links": [
+        "changsha",
+        "jiangling"
+      ]
+    },
+    {
+      "id": "caishi",
+      "name": "采石",
+      "kind": "PORT",
+      "x": 0.72,
+      "y": 0.68,
+      "region": "yang",
+      "tier": 2,
+      "startForce": null,
+      "note": "长江渡口",
+      "links": [
+        "chaisang",
+        "jianye"
+      ]
+    },
+    {
+      "id": "jingkou",
+      "name": "京口",
+      "kind": "PORT",
+      "x": 0.8,
+      "y": 0.64,
+      "region": "yang",
+      "tier": 2,
+      "startForce": null,
+      "note": "江口",
+      "links": [
+        "jianye",
+        "wu"
+      ]
+    }
+  ]
+}
