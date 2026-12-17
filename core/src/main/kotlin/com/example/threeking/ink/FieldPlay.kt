@@ -1,5 +1,6 @@
 package com.example.threeking.ink
 
+import com.badlogic.gdx.Gdx
 import org.json.JSONObject
 import java.io.File
 
@@ -316,7 +317,19 @@ object FieldPlay {
         if (direct.isFile) return direct.readText(Charsets.UTF_8)
         val parent = File("..", path)
         if (parent.isFile) return parent.readText(Charsets.UTF_8)
+        val bundled = readBundled(path.substringAfterLast('/'))
+        if (bundled != null) return bundled
         error("找不到 $path")
+    }
+
+    private fun readBundled(name: String): String? {
+        if (Gdx.app == null) return null
+        val candidates = listOf(name, "officers/$name")
+        for (candidate in candidates) {
+            val file = Gdx.files.internal(candidate)
+            if (file.exists()) return file.readString("UTF-8")
+        }
+        return null
     }
 
     fun parseOfficers(text: String): List<Fighter> {

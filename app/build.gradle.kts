@@ -38,6 +38,7 @@ android {
     }
     sourceSets.getByName("main") {
         assets.srcDir("../assets")
+        assets.srcDir("../internal/officers")
     }
     buildFeatures {
         compose = true
