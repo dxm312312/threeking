@@ -19,12 +19,15 @@ object InkBake {
     const val SIZE = 1600
 
     fun texture(style: InkStyle, sites: List<Site>): Texture {
-        val pixmap = paint(style, sites)
+        val pixmap = pixmap(style, sites)
         val texture = Texture(pixmap)
         pixmap.dispose()
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         return texture
     }
+
+    /** 只生成像素，不上传显存。可以在渲染线程之外调用。 */
+    fun pixmap(style: InkStyle, sites: List<Site>): Pixmap = paint(style, sites)
 
     /** 这一点离哪方有主的城关最近。海里也能算出最近的一方，着色时会跳过。 */
     fun realmOf(x: Float, y: Float, sites: List<Site>): String? {

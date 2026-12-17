@@ -77,6 +77,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var facilityPick = 0
     private var xunDir: String? = null
     private var xunDrawn = false
+    private var running = true
 
     override fun create() {
         batch = SpriteBatch()
@@ -89,22 +90,20 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         grid = HexGrid()
         loadFont()
         Gdx.app.log("InkMap", "陆地格 ${grid.cells.size}")
-        val started = System.currentTimeMillis()
-        for (item in InkStyle.entries) textures[item] = InkBake.texture(item, sites)
-        Gdx.app.log("InkMap", "三张底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
-        Gdx.input.inputProcessor = Gestures()
         battleDir = battleShotDirectory(args)
         xunDir = xunDirectory(args)
         if (battleDir != null || xunDir != null) shotDir = null
         playBattle = battleDir != null || xunDir != null || shotDir == null
-        if (playBattle) {
-            val front = FieldPlay.open(sites, grid)
-            campaign = front.state
-            atlas = front.atlas
-            loadBattleFont(front.state)
-            Gdx.app.log("InkMap", "武将 ${front.state.fighters.size}，城内部队 ${front.state.bands.size}")
+        val capture = shotDir != null || battleDir != null || xunDir != null
+        if (capture) {
+            bakeSync()
+            if (playBattle) openCampaign()
+        } else {
+            bakeAsync()
         }
+        Gdx.input.inputProcessor = Gestures()
         layoutButtons()
+        Gdx.app.log("InkMap", "首帧可以画了")
     }
 
     override fun resize(width: Int, height: Int) {
@@ -143,6 +142,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     override fun dispose() {
+        running = false
         batch.dispose()
         shapes.dispose()
         font.dispose()
@@ -151,12 +151,71 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         textures.values.forEach { it.dispose() }
     }
 
+    private fun bakeSync() {
+        val started = System.currentTimeMillis()
+        for (item in InkStyle.entries) textures[item] = InkBake.texture(item, sites)
+        Gdx.app.log("InkMap", "三张底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
+    }
+
+    private fun bakeAsync() {
+        val started = System.currentTimeMillis()
+        val first = style
+        Thread {
+            try {
+                val order = ArrayList<InkStyle>()
+                order.add(first)
+                for (item in InkStyle.entries) if (item != first) order.add(item)
+                for (item in order) {
+                    val pixmap = InkBake.pixmap(item, sites)
+                    Gdx.app.postRunnable {
+                        upload(item, pixmap)
+                        if (textures.size == InkStyle.entries.size) {
+                            Gdx.app.log("InkMap", "三张底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
+                        }
+                        if (playBattle && textures.containsKey(first)) openCampaign()
+                    }
+                }
+            } catch (error: Throwable) {
+                Gdx.app.error("InkMap", "底图烘焙失败", error)
+            }
+        }.apply {
+            name = "ink-bake"
+            isDaemon = true
+        }.start()
+    }
+
+    private fun upload(item: InkStyle, pixmap: Pixmap) {
+        if (!running || textures.containsKey(item)) {
+            pixmap.dispose()
+            return
+        }
+        val texture = Texture(pixmap)
+        pixmap.dispose()
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        textures[item] = texture
+        Gdx.app.log("InkMap", "底图 ${item.title} 已贴上")
+    }
+
+    private fun openCampaign() {
+        if (campaign != null) return
+        try {
+            val front = FieldPlay.open(sites, grid)
+            campaign = front.state
+            atlas = front.atlas
+            loadBattleFont(front.state)
+            Gdx.app.log("InkMap", "武将 ${front.state.fighters.size}，城内部队 ${front.state.bands.size}")
+        } catch (error: Throwable) {
+            Gdx.app.error("InkMap", "开局失败", error)
+        }
+    }
+
     private fun draw() {
         ScreenUtils.clear(0.93f, 0.90f, 0.82f, 1f)
         camera.update()
         batch.projectionMatrix = camera.combined
+        val map = textures[style]
         batch.begin()
-        batch.draw(textures.getValue(style), 0f, 0f, 1f, 1f)
+        if (map != null) batch.draw(map, 0f, 0f, 1f, 1f)
         batch.end()
 
         shapes.projectionMatrix = camera.combined
