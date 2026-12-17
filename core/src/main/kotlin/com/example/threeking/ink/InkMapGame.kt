@@ -314,6 +314,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
         }
         shapes.end()
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        paintWalls()
+        shapes.end()
 
         val sw = Gdx.graphics.width.toFloat()
         val sh = Gdx.graphics.height.toFloat()
@@ -323,6 +326,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.begin()
         font.data.setScale(1f)
         drawLabels()
+        drawWallLabels()
         if (inPlay) drawTroopTags()
         batch.end()
 
@@ -382,6 +386,98 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun drawWrapped(text: HudText) {
         layout.setText(font, text.text, font.color, text.wrapWidth, Align.left, true)
         font.draw(batch, layout, text.x, text.y)
+    }
+
+    private fun paintWalls() {
+        val ground = atlas ?: return
+        val half = grid.size * 0.5f
+        val thick = grid.size * 0.22f
+        for (site in sites) {
+            val count = CityWorks.wallCount(site.kind)
+            if (count == 0) continue
+            val cells = ground.footprint(site.id)
+            val stock = campaign?.stocks?.get(site.id)
+            val max = (stock?.wallMax ?: CityWorks.wallMax(site.kind, site.tier)).coerceAtLeast(1)
+            val hp = stock?.walls ?: List(count) { max }
+            for (face in CityWorks.faces(cells, count)) {
+                val cell = grid.at(face.q, face.r) ?: continue
+                val value = hp.getOrElse(face.side) { max }
+                val standing = value > 0
+                shapes.color = if (standing) {
+                    val wear = 1f - value.toFloat() / max
+                    Color(0.34f + 0.28f * wear, 0.31f - 0.06f * wear, 0.26f - 0.06f * wear, 1f)
+                } else {
+                    Color(0.62f, 0.28f, 0.22f, 0.55f)
+                }
+                wallRect(cell.x, cell.y, half, if (standing) thick else thick * 0.28f, face.edge)
+            }
+        }
+    }
+
+    private fun wallRect(cx: Float, cy: Float, half: Float, thick: Float, edge: Int) {
+        val wy = worldY(cy)
+        val span = half * 2f
+        when (edge) {
+            0 -> shapes.rect(cx + half - thick, wy - half, thick, span)
+            1 -> shapes.rect(cx - half, wy - half, span, thick)
+            2 -> shapes.rect(cx - half, wy - half, thick, span)
+            3 -> shapes.rect(cx - half, wy + half - thick, span, thick)
+            4 -> shapes.rect(cx - thick / 2f, wy - half, thick, span)
+            else -> shapes.rect(cx - half, wy - thick / 2f, span, thick)
+        }
+    }
+
+    private fun drawWallLabels() {
+        val site = selectedSite ?: return
+        val ground = atlas ?: return
+        val count = CityWorks.wallCount(site.kind)
+        if (count == 0) return
+        val marks = CityWorks.faces(ground.footprint(site.id), count)
+        if (marks.isEmpty()) return
+        val stock = campaign?.stocks?.get(site.id)
+        font.color = Color(0.16f, 0.12f, 0.08f, 1f)
+        font.data.setScale(0.85f)
+        for (side in marks.map { it.side }.distinct()) {
+            val group = marks.filter { it.side == side }
+            var sx = 0f
+            var sy = 0f
+            var n = 0
+            for (face in group) {
+                val cell = grid.at(face.q, face.r) ?: continue
+                val half = grid.size * 0.5f
+                val point = when (face.edge) {
+                    0 -> cell.x + half to cell.y
+                    1 -> cell.x to cell.y + half
+                    2 -> cell.x - half to cell.y
+                    3 -> cell.x to cell.y - half
+                    else -> cell.x to cell.y
+                }
+                val screen = project(point.first, point.second)
+                sx += screen.x
+                sy += screen.y
+                n++
+            }
+            if (n == 0) continue
+            val name = CityWorks.wallName(count, side)
+            val hp = stock?.walls?.getOrNull(side)
+            val text = if (hp != null && camera.zoom < 0.8f) "$name$hp" else name
+            layout.setText(font, text)
+            val x = sx / n
+            val y = sy / n
+            val left = when (side) {
+                0 -> x + 6f
+                2 -> x - layout.width - 6f
+                else -> x - layout.width / 2f
+            }
+            val base = when {
+                count == 1 -> y + layout.height + 8f
+                side == 3 -> y + layout.height + 4f
+                side == 1 -> y - 4f
+                else -> y + layout.height / 2f
+            }
+            font.draw(batch, text, left, base)
+        }
+        font.data.setScale(1f)
     }
 
     private fun paintSites() {

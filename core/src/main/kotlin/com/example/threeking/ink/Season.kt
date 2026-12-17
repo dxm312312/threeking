@@ -40,6 +40,9 @@ enum class Facility { FARM, MARKET, BARRACKS, WORKSHOP }
 
 enum class RosterFilter { FORCE, CITY, WILD }
 
+/** 一面墙画在哪一格的哪条边上。0 东、1 南、2 西、3 北是外沿；4 是南北向的关墙，5 是东西向的关墙。 */
+data class WallFace(val side: Int, val q: Int, val r: Int, val edge: Int)
+
 /** 城占地、四面城墙、守城物资。州府是中心加四邻。普通城、小城、关、港尽量占到 3 格。斜向不算。 */
 object CityWorks {
     const val WALL_HIT = 10
@@ -124,6 +127,34 @@ object CityWorks {
     }
 
     fun wallName(count: Int, side: Int): String = if (count == 1) "关墙" else NAMES[side]
+
+    /**
+     * 城画出四面外墙，边朝向和 sideOf 一致：0 东、1 南、2 西、3 北。
+     * 关只有一道墙，横在占地中间，挡住长边的来路。港没有墙。
+     */
+    fun faces(cells: Collection<Hex>, walls: Int): List<WallFace> {
+        if (walls <= 0 || cells.isEmpty()) return emptyList()
+        if (walls == 1) {
+            val wide = cells.maxOf { it.q } - cells.minOf { it.q }
+            val tall = cells.maxOf { it.r } - cells.minOf { it.r }
+            val meanQ = cells.sumOf { it.q } / cells.size
+            val meanR = cells.sumOf { it.r } / cells.size
+            val center = cells.minBy { kotlin.math.abs(it.q - meanQ) + kotlin.math.abs(it.r - meanR) }
+            val edge = if (tall > wide) 5 else 4
+            return listOf(WallFace(0, center.q, center.r, edge))
+        }
+        val owned = cells.toSet()
+        val out = ArrayList<WallFace>()
+        val dirs = arrayOf(1 to 0, 0 to 1, -1 to 0, 0 to -1)
+        for (cell in cells) {
+            for (side in dirs.indices) {
+                val next = Hex(cell.q + dirs[side].first, cell.r + dirs[side].second)
+                if (next in owned) continue
+                out += WallFace(side, cell.q, cell.r, side)
+            }
+        }
+        return out
+    }
 
     /** 墙还在：守军打出的伤害 ×1.5，攻城部队受到的伤害再减半。 */
     fun covered(loss: Int, standing: Boolean): Int = if (standing) loss * 3 / 2 / 2 else loss
