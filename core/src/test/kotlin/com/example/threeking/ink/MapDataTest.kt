@@ -33,5 +33,10 @@ class MapDataTest {
         val (q, r) = grid.worldToAxial(sample.x, sample.y)
         assertEquals(sample.q, q)
         assertEquals(sample.r, r)
+        assertEquals("cao", InkBake.realmOf(0.54f, 0.50f, sites))
+        assertEquals("yuan", InkBake.realmOf(0.58f, 0.14f, sites))
+        assertEquals("zhang", InkBake.realmOf(0.16f, 0.74f, sites))
+        assertEquals("sun", InkBake.realmOf(0.74f, 0.62f, sites))
+        assertEquals("biao", InkBake.realmOf(0.48f, 0.64f, sites))
     }
 }

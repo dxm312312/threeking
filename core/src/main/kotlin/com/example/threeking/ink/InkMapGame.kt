@@ -84,7 +84,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         loadFont()
         Gdx.app.log("InkMap", "陆地格 ${grid.cells.size}")
         val started = System.currentTimeMillis()
-        for (item in InkStyle.entries) textures[item] = InkBake.texture(item)
+        for (item in InkStyle.entries) textures[item] = InkBake.texture(item, sites)
         Gdx.app.log("InkMap", "三张底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
         Gdx.input.inputProcessor = Gestures()
         battleDir = battleShotDirectory(args)
@@ -159,13 +159,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             shapes.end()
         }
         shapes.begin(ShapeRenderer.ShapeType.Line)
-        shapes.color = Color(0.20f, 0.16f, 0.12f, 0.28f)
+        Gdx.gl.glLineWidth(2.6f)
+        shapes.color = Color(0.97f, 0.93f, 0.84f, 0.78f)
         for (site in sites) {
             val other = site.links.mapNotNull { byId[it] }.filter { it.id > site.id }
             for (next in other) {
                 shapes.line(site.x, worldY(site.y), next.x, worldY(next.y))
             }
         }
+        Gdx.gl.glLineWidth(1f)
         if (showHex) {
             val hexAlpha = if (camera.zoom > 0.75f) 0.11f else 0.28f
             shapes.color = Color(0.15f, 0.13f, 0.10f, if (style == InkStyle.SEAL) hexAlpha + 0.08f else hexAlpha)

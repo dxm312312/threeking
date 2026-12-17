@@ -12,28 +12,48 @@ enum class InkStyle(val title: String) {
 }
 
 /**
- * 把山水画进一张贴图。格子、城关和文字另外画，放大后仍然清楚。
+ * 三国时期的地图底图：山水在下，200 年各势力的色块铺在陆地上，城与城之间有路。
+ * 格子、城关和文字另外画，放大后仍然清楚。
  */
 object InkBake {
     const val SIZE = 1600
 
-    fun texture(style: InkStyle): Texture {
-        val pixmap = paint(style)
+    fun texture(style: InkStyle, sites: List<Site>): Texture {
+        val pixmap = paint(style, sites)
         val texture = Texture(pixmap)
         pixmap.dispose()
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         return texture
     }
 
-    private fun paint(style: InkStyle): Pixmap {
+    /** 这一点离哪方有主的城关最近。海里也能算出最近的一方，着色时会跳过。 */
+    fun realmOf(x: Float, y: Float, sites: List<Site>): String? {
+        var best: String? = null
+        var bestD = Float.POSITIVE_INFINITY
+        for (site in sites) {
+            val force = site.startForce ?: continue
+            val dx = x - site.x
+            val dy = y - site.y
+            val distance = dx * dx + dy * dy
+            if (distance < bestD) {
+                bestD = distance
+                best = force
+            }
+        }
+        return best
+    }
+
+    private fun paint(style: InkStyle, sites: List<Site>): Pixmap {
         val surface = Surface(SIZE, SIZE)
         val paper = paperOf(style)
         val ink = inkOf(style)
         surface.fillPaper(paper, style)
         surface.washLandAndSea(style, paper)
+        surface.realms(style, sites)
         surface.mountains(style, ink)
         surface.rivers(style, paper)
         surface.forests(style)
+        surface.roads(sites, paper, ink)
         surface.coast(ink)
         return surface.toPixmap()
     }
@@ -179,6 +199,80 @@ object InkBake {
             }
         }
 
+        fun realms(style: InkStyle, sites: List<Site>) {
+            val seeds = sites.filter { it.startForce != null }
+            if (seeds.isEmpty()) return
+            val step = 1
+            val cols = (w + step - 1) / step
+            val rows = (h + step - 1) / step
+            val owner = IntArray(cols * rows) { -1 }
+            val edge = BooleanArray(cols * rows)
+            for (row in 0 until rows) {
+                val py = (row * step).coerceAtMost(h - 1)
+                val v = yToV(py)
+                for (col in 0 until cols) {
+                    val px = (col * step).coerceAtMost(w - 1)
+                    val u = xToU(px)
+                    val ju = u + (Geo.noise(u * 11f, v * 11f) - 0.5f) * 0.012f
+                    val jv = v + (Geo.noise(u * 11f + 3f, v * 11f) - 0.5f) * 0.012f
+                    var best = 0
+                    var second = 0
+                    var bestD = Float.POSITIVE_INFINITY
+                    var secondD = Float.POSITIVE_INFINITY
+                    for (i in seeds.indices) {
+                        val dx = ju - seeds[i].x
+                        val dy = jv - seeds[i].y
+                        val distance = dx * dx + dy * dy
+                        if (distance < bestD) {
+                            second = best
+                            secondD = bestD
+                            best = i
+                            bestD = distance
+                        } else if (distance < secondD) {
+                            second = i
+                            secondD = distance
+                        }
+                    }
+                    val index = row * cols + col
+                    owner[index] = best
+                    val gap = kotlin.math.sqrt(secondD) - kotlin.math.sqrt(bestD)
+                    edge[index] = seeds[best].startForce != seeds[second].startForce && gap < 0.016f
+                }
+            }
+            val wash = when (style) {
+                InkStyle.INK -> 0.34f
+                InkStyle.WASH -> 0.50f
+                InkStyle.SEAL -> 0.58f
+            }
+            for (y in 0 until h) {
+                val row = (y / step).coerceAtMost(rows - 1)
+                for (x in 0 until w) {
+                    val col = (x / step).coerceAtMost(cols - 1)
+                    val index = row * cols + col
+                    val seed = owner[index]
+                    if (seed < 0) continue
+                    val u = xToU(x)
+                    val v = yToV(y)
+                    if (!Geo.landAt(u, v) || Geo.inLake(u, v)) continue
+                    val color = styledRealm(style, seeds[seed].startForce)
+                    blend(x, y, color.r, color.g, color.b, wash)
+                    if (edge[index]) blend(x, y, 48, 36, 28, 0.28f)
+                }
+            }
+        }
+
+        fun roads(sites: List<Site>, paper: Rgb, ink: Rgb) {
+            val by = sites.associateBy { it.id }
+            for (site in sites) {
+                for (link in site.links) {
+                    if (link <= site.id) continue
+                    val other = by[link] ?: continue
+                    strokeLand(site.x, site.y, other.x, other.y, 0.0075f, ink, 0.42f)
+                    strokeLand(site.x, site.y, other.x, other.y, 0.0042f, paper, 0.88f)
+                }
+            }
+        }
+
         fun coast(ink: Rgb) {
             val poly = Geo.land
             for (i in poly.indices) {
@@ -229,6 +323,25 @@ object InkBake {
                 val ox = if (len < 1f) 0f else -(by - ay) / len * wobble
                 val oy = if (len < 1f) 0f else (bx - ax) / len * wobble
                 stamp(px + ox, py + oy, radius, color.r, color.g, color.b, alpha)
+            }
+        }
+
+        private fun strokeLand(au: Float, av: Float, bu: Float, bv: Float, radiusWorld: Float, color: Rgb, alpha: Float) {
+            val ax = uToX(au).toFloat()
+            val ay = vToY(av).toFloat()
+            val bx = uToX(bu).toFloat()
+            val by = vToY(bv).toFloat()
+            val radius = radiusWorld * w
+            val len = hypot(bx - ax, by - ay)
+            val steps = (len / (radius * 0.55f)).toInt().coerceAtLeast(1)
+            for (i in 0..steps) {
+                val t = i / steps.toFloat()
+                val px = ax + (bx - ax) * t
+                val py = ay + (by - ay) * t
+                val u = xToU(px.toInt())
+                val v = yToV(py.toInt())
+                if (!Geo.landAt(u, v)) continue
+                stamp(px, py, radius, color.r, color.g, color.b, alpha)
             }
         }
 
@@ -301,6 +414,31 @@ object InkBake {
         private fun xToU(x: Int) = x / (w - 1f)
         private fun yToV(y: Int) = y / (h - 1f)
     }
+
+    private fun styledRealm(style: InkStyle, force: String?): Rgb {
+        val color = when (force) {
+            "cao" -> Rgb(150, 48, 44)
+            "yuan" -> Rgb(46, 78, 138)
+            "liu" -> Rgb(42, 112, 78)
+            "sun" -> Rgb(176, 102, 36)
+            "biao" -> Rgb(108, 84, 148)
+            "zhang" -> Rgb(140, 107, 61)
+            "ma" -> Rgb(128, 52, 78)
+            "lu" -> Rgb(72, 96, 64)
+            else -> Rgb(150, 138, 122)
+        }
+        return when (style) {
+            InkStyle.INK -> mix(color, Rgb(128, 120, 108), 0.62f)
+            InkStyle.WASH -> color
+            InkStyle.SEAL -> mix(color, Rgb(36, 26, 18), 0.28f)
+        }
+    }
+
+    private fun mix(a: Rgb, b: Rgb, t: Float): Rgb = Rgb(
+        (a.r + (b.r - a.r) * t).toInt(),
+        (a.g + (b.g - a.g) * t).toInt(),
+        (a.b + (b.b - a.b) * t).toInt(),
+    )
 
     private fun landTone(style: InkStyle, u: Float, v: Float): Rgb {
         val north = v < Geo.chainY(Geo.yellow, u)
