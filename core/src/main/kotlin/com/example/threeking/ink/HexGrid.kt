@@ -53,6 +53,10 @@ class HexGrid {
 
     fun at(q: Int, r: Int): HexCell? = index[key(q, r)]
 
+    fun around(q: Int, r: Int): List<HexCell> {
+        return NEIGHBORS.mapNotNull { (dq, dr) -> at(q + dq, r + dr) }
+    }
+
     fun atWorld(x: Float, y: Float): HexCell? {
         val (q, r) = worldToAxial(x, y)
         return at(q, r)
@@ -62,6 +66,7 @@ class HexGrid {
 
     companion object {
         private val SQRT3 = sqrt(3f)
+        private val NEIGHBORS = listOf(1 to 0, 1 to -1, 0 to -1, -1 to 0, -1 to 1, 0 to 1)
 
         fun roundAxial(q: Float, r: Float): Pair<Int, Int> {
             val s = -q - r

@@ -8,7 +8,7 @@ import com.example.threeking.ink.InkMapGame
 
 fun main(args: Array<String>) {
     val config = Lwjgl3ApplicationConfiguration()
-    config.setTitle("三国 · 水墨大地图")
+        config.setTitle("三国 · 大地图部队")
     config.setWindowedMode(1600, 900)
     config.useVsync(false)
     config.setForegroundFPS(60)

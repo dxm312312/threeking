@@ -1,0 +1,348 @@
+package com.example.threeking.ink
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class FieldBattleTest {
+    @Test
+    fun roadGoesFartherAndMountainBlocks() {
+        val cells = HashMap<Hex, Terrain>()
+        for (q in 0..12) cells[Hex(q, 0)] = if (q == 6) Terrain.MOUNTAIN else Terrain.PLAIN
+        for (q in 0..12) cells[Hex(q, 1)] = Terrain.ROAD
+        val atlas = FlatAtlas(cells)
+        val foot = band("a", "cao", 0, 1, TroopKind.SPEAR)
+        val state = arena(listOf(foot))
+        val reach = FieldRules.reachable(state, foot, atlas)
+        assertTrue(Hex(4, 1) in reach)
+        assertTrue(Hex(8, 1) in reach)
+        assertFalse(Hex(6, 0) in reach)
+        val plain = band("b", "cao", 0, 0, TroopKind.SPEAR)
+        val onPlain = FieldRules.reachable(arena(listOf(plain)), plain, atlas)
+        assertFalse(Hex(6, 0) in onPlain)
+        assertTrue(Hex(3, 0) in onPlain)
+        assertFalse(Hex(8, 1) in onPlain)
+    }
+
+    @Test
+    fun enemyZoneStopsThePathButNotTheFirstStep() {
+        val cells = (0..8).associate { Hex(it, 0) to Terrain.ROAD }
+        val atlas = FlatAtlas(cells)
+        val foe = band("foe", "yuan", 4, 0, TroopKind.SPEAR, soldiers = 1000)
+        val self = band("self", "cao", 1, 0, TroopKind.CAVALRY, soldiers = 1000)
+        val state = arena(listOf(self, foe))
+        val reach = FieldRules.reachable(state, self, atlas)
+        assertTrue(Hex(3, 0) in reach)
+        assertFalse(Hex(5, 0) in reach)
+        assertFalse(Hex(4, 0) in reach)
+    }
+
+    @Test
+    fun namedStrikeCutsSoldiersAndCanKillOrSpare() {
+        var died = false
+        var spared = false
+        for (seed in 1..80) {
+            val foe = band("foe", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 800, leader = "yan")
+            val self = band("self", "cao", 0, 0, TroopKind.SPEAR, soldiers = 2000, leader = "cao")
+            val state = arena(listOf(self, foe), rng = seed).withFighters(fighter("yan", "颜良", war = 70), fighter("cao", "曹操", war = 96))
+            val next = FieldRules.strike(state, "self", 1, 0, "yan", FlatAtlas(line()))
+            val left = next.bands.find { it.id == "foe" }?.soldiers
+            if (left != null) assertTrue(left < 800)
+            if (next.fighters.getValue("yan").alive) spared = true else died = true
+            assertTrue(next.log.any { it.startsWith("点名颜良") })
+        }
+        assertTrue(died)
+        assertTrue(spared)
+    }
+
+    @Test
+    fun wipingACityDoesNotEndTheFieldFight() {
+        val cells = HashMap<Hex, Terrain>()
+        cells[Hex(0, 0)] = Terrain.PLAIN
+        cells[Hex(1, 0)] = Terrain.PLAIN
+        cells[Hex(0, 1)] = Terrain.PLAIN
+        val sites = mapOf(Hex(1, 0) to "pingyuan")
+        val atlas = FlatAtlas(cells, sites)
+        val garrison = band("g", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 220, leader = "chun", inside = true, siteId = "pingyuan")
+        val field = band("yan", "yuan", 0, 1, TroopKind.CAVALRY, soldiers = 1500, leader = "yan")
+        val self = band("cao", "cao", 0, 0, TroopKind.SPEAR, soldiers = 3000, leader = "cao")
+        var state = arena(listOf(garrison, field, self), rng = 2).withFighters(
+            fighter("chun", "淳于琼"),
+            fighter("yan", "颜良", war = 90),
+            fighter("cao", "曹操", war = 90),
+        )
+        state = state.copy(holds = mapOf(Hold("pingyuan", "平原", "yuan").let { it.siteId to it }))
+        val once = FieldRules.strike(state, "cao", 1, 0, "chun", atlas)
+        assertEquals("yuan", once.holds.getValue("pingyuan").forceId)
+        assertTrue(once.bands.any { it.id == "yan" && it.soldiers > 0 })
+        var siege = once
+        var guard = 0
+        while (guard++ < 8 && siege.holds.getValue("pingyuan").forceId != "cao") {
+            val attacker = siege.bands.first { it.id == "cao" }
+            siege = siege.copy(bands = siege.bands.map { if (it.id == "cao") it.copy(acted = false, moved = false) else it })
+            val garrison = siege.bands.find { it.id == "g" && it.soldiers > 0 } ?: break
+            val named = garrison.leaderId ?: garrison.deputyIds.firstOrNull() ?: ""
+            siege = FieldRules.strike(siege, attacker.id, 1, 0, named, atlas)
+        }
+        assertEquals("cao", siege.holds.getValue("pingyuan").forceId)
+        assertTrue(siege.log.any { "城外仍在打" in it })
+        val yan = siege.bands.first { it.id == "yan" }
+        assertFalse(yan.inside)
+        assertTrue(yan.soldiers > 0)
+        val again = FieldRules.strike(
+            siege.copy(bands = siege.bands.map { if (it.id == "cao") it.copy(acted = false, moved = false) else it }),
+            "cao",
+            0,
+            1,
+            "yan",
+            atlas,
+        )
+        assertEquals("cao", again.holds.getValue("pingyuan").forceId)
+        assertTrue(again.bands.any { it.id == "yan" })
+        assertTrue(again.log.any { "不占城" in it })
+    }
+
+    @Test
+    fun emptyCityFlipsWithoutClearingOtherBands() {
+        val cells = mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN, Hex(2, 0) to Terrain.PLAIN, Hex(3, 0) to Terrain.PLAIN)
+        val wide = FlatAtlas(cells, mapOf(Hex(1, 0) to "ye"))
+        val self = band("cao", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val other = band("other", "yuan", 3, 0, TroopKind.SPEAR, soldiers = 1000, leader = "other")
+        var state = arena(listOf(self, other)).withFighters(fighter("cao", "曹操"), fighter("other", "袁绍"))
+        state = state.copy(holds = mapOf("ye" to Hold("ye", "邺", "yuan")))
+        val next = FieldRules.strike(state, "cao", 1, 0, "cao", wide)
+        assertEquals("cao", next.holds.getValue("ye").forceId)
+        assertTrue(next.bands.any { it.id == "other" && !it.inside })
+        assertTrue(next.log.any { "城外仍在打" in it })
+    }
+
+    @Test
+    fun persuadeCanSucceedOrFail() {
+        var yes = false
+        var no = false
+        for (seed in 1..40) {
+            val captive = fighter("yan", "颜良", charm = 80, loyalty = "反复").copy(captiveOf = "cao", forceId = null)
+            val state = FieldState(emptyList(), mapOf("xuchang" to Hold("xuchang", "许昌", "cao")), mapOf("yan" to captive), emptyList(), "cao", seed)
+            val next = FieldRules.persuade(state, "yan")
+            if (next.fighters.getValue("yan").forceId == "cao") yes = true else no = true
+        }
+        assertTrue(yes)
+        assertTrue(no)
+    }
+
+    @Test
+    fun deployLeavesAGuardWhenThereIsADeputy() {
+        val cells = mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN)
+        val atlas = FlatAtlas(cells, mapOf(Hex(0, 0) to "xuchang"))
+        val home = band("g", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao", inside = true, siteId = "xuchang")
+            .copy(deputyIds = listOf("xun"))
+        val state = arena(listOf(home)).withFighters(fighter("cao", "曹操"), fighter("xun", "荀彧")).copy(
+            holds = mapOf("xuchang" to Hold("xuchang", "许昌", "cao")),
+        )
+        val next = FieldRules.deploy(state, "xuchang", atlas)
+        assertTrue(next.bands.any { it.inside && it.siteId == "xuchang" && it.soldiers > 0 })
+        assertTrue(next.bands.any { !it.inside && it.leaderId == "cao" })
+    }
+
+    @Test
+    fun endTurnDoesNotClearTheField() {
+        val cells = (0..6).associate { Hex(it, 0) to Terrain.ROAD }
+        val atlas = FlatAtlas(cells)
+        val self = band("self", "cao", 0, 0, TroopKind.SPEAR, soldiers = 2000, leader = "cao")
+        val foe = band("foe", "yuan", 4, 0, TroopKind.SPEAR, soldiers = 2000, leader = "yan")
+        val state = arena(listOf(self, foe)).withFighters(fighter("cao", "曹操"), fighter("yan", "颜良"))
+        val next = FieldRules.endTurn(state, atlas)
+        assertTrue(next.bands.any { it.leaderId == "cao" && it.soldiers > 0 })
+        assertTrue(next.bands.any { it.leaderId == "yan" && it.soldiers > 0 })
+        assertTrue(next.log.any { "城外的仗还在" in it })
+        val foeAfter = next.bands.first { it.leaderId == "yan" }
+        assertTrue(foeAfter.q < 4)
+    }
+
+    @Test
+    fun year200UsesTheRosterAndSkipsTheDead() {
+        val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
+        val by = sites.associateBy { it.id }
+        TerrainField.roads = sites.flatMap { site ->
+            site.links.filter { it > site.id }.mapNotNull { link ->
+                by[link]?.let { TerrainField.Seg(site.x, site.y, it.x, it.y) }
+            }
+        }
+        TerrainField.ports = sites.filter { it.kind == SiteKind.PORT }.map { it.x to it.y }
+        val grid = HexGrid()
+        val front = FieldPlay.open(sites, grid)
+        assertTrue(front.state.fighters.size >= 650)
+        assertFalse(front.state.bands.any { "bao_xin" in it.members() })
+        assertTrue(front.state.bands.any { it.siteId == "xuchang" && "cao_cao" in it.members() })
+        val frames = FieldPlay.reel(front.state, front.atlas)
+        assertEquals(4, frames.size)
+        assertEquals("cao", frames[2].state.holds.getValue("pingyuan").forceId)
+        assertNotEquals("cao", frames[0].state.holds.getValue("pingyuan").forceId)
+        assertTrue(frames[3].state.bands.any { it.leaderId == "yan_liang" && !it.inside && it.soldiers > 0 })
+        assertTrue(frames[3].state.log.any { "不占城" in it })
+    }
+
+    @Test
+    fun experienceRisesByTheSquareAndSkipsTheDead() {
+        val fresh = fighter("a", "甲", war = 20).copy(lead = 20, politics = 80, intellect = 100)
+        var state = FieldState(emptyList(), emptyMap(), mapOf("a" to fresh), emptyList(), "cao", 1)
+        repeat(39) { state = FieldRules.train(state, "a") }
+        assertEquals(20, state.fighters.getValue("a").war)
+        assertEquals(390, state.fighters.getValue("a").warXp)
+        state = FieldRules.train(state, "a")
+        assertEquals(21, state.fighters.getValue("a").war)
+        assertEquals(0, state.fighters.getValue("a").warXp)
+        val almost = fresh.copy(politics = 80, politicsXp = 6390)
+        val governed = FieldRules.govern(state.copy(fighters = mapOf("a" to almost)), "a")
+        assertEquals(81, governed.fighters.getValue("a").politics)
+        val capped = FieldRules.explore(state.copy(fighters = mapOf("a" to fresh.copy(intellect = 100))), "a")
+        assertEquals(100, capped.fighters.getValue("a").intellect)
+        assertEquals(0, capped.fighters.getValue("a").intellectXp)
+        val dead = FieldRules.train(state.copy(fighters = mapOf("a" to fresh.copy(alive = false))), "a")
+        assertEquals(20, dead.fighters.getValue("a").war)
+        val captive = FieldRules.envoy(state.copy(fighters = mapOf("a" to fresh.copy(captiveOf = "yuan"))), "a")
+        assertEquals(60, captive.fighters.getValue("a").charm)
+    }
+
+    @Test
+    fun overCommandCutsAttackDefenseAndMorale() {
+        val cao = fighter("cao", "曹操", war = 80).copy(lead = 50)
+        val yan = fighter("yan", "颜良", war = 80).copy(lead = 50)
+        val fat = band("fat", "cao", 0, 0, TroopKind.SPEAR, soldiers = 10000, leader = "cao")
+        val foe = band("foe", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 5000, leader = "yan")
+        val (penalized, _) = FieldRules.blow(fat, foe, cao, yan, Terrain.PLAIN, 1, false, Tactic.NORMAL, 50, 50)
+        val (full, _) = FieldRules.blow(fat, foe, cao, yan, Terrain.PLAIN, 1, false, Tactic.NORMAL, 100, 50)
+        assertTrue("$penalized vs $full", penalized < full)
+        val (worse, _) = FieldRules.blow(foe, fat, yan, cao, Terrain.PLAIN, 1, false, Tactic.NORMAL, 50, 50)
+        val (better, _) = FieldRules.blow(foe, fat, yan, cao, Terrain.PLAIN, 1, false, Tactic.NORMAL, 50, 100)
+        assertTrue(worse > better)
+        val heavy = FieldState(listOf(fat), emptyMap(), mapOf("cao" to cao), emptyList(), "cao", 1)
+        assertEquals(50, FieldRules.effectiveMorale(heavy, fat.copy(morale = 100)))
+    }
+
+    @Test
+    fun lowMoraleCausesLossButStillMoves() {
+        val cells = (0..4).associate { Hex(it, 0) to Terrain.ROAD }
+        val atlas = FlatAtlas(cells)
+        val leader = fighter("cao", "曹操").copy(lead = 80)
+        val shaky = band("self", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao").copy(morale = 30)
+        val state = FieldState(listOf(shaky), emptyMap(), mapOf("cao" to leader), emptyList(), "cao", 1)
+        assertTrue(FieldRules.reachable(state, shaky, atlas).isNotEmpty())
+        val moved = FieldRules.move(state, "self", 1, 0, atlas)
+        assertEquals(1, moved.bands.first().q)
+        val after = FieldRules.endTurn(state, atlas)
+        assertEquals(950, after.bands.first().soldiers)
+        assertTrue(after.log.any { "逃兵" in it })
+        val panic = shaky.copy(morale = 0)
+        val panicked = FieldRules.endTurn(state.copy(bands = listOf(panic)), atlas)
+        assertEquals(750, panicked.bands.first().soldiers)
+        assertTrue(panicked.log.any { "哗变" in it })
+        assertTrue(FieldRules.reachable(panicked, panicked.bands.first(), atlas).isNotEmpty())
+    }
+
+    @Test
+    fun heavyLossRollsDeathRetreatOrStay() {
+        val cells = mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN, Hex(2, 0) to Terrain.PLAIN)
+        val atlas = FlatAtlas(cells)
+        var died = false
+        var stayed = false
+        for (seed in 1..40) {
+            val next = heavy(atlas, seed, war = 0, intellect = 0)
+            if (next.log.any { "阵亡" in it }) died = true
+            if (next.fighters.getValue("boss").alive && next.log.none { "败退" in it || "阵亡" in it }) stayed = true
+        }
+        assertTrue(died)
+        assertTrue(stayed)
+        var fled = false
+        var lived = false
+        for (seed in 1..40) {
+            val next = heavy(atlas, seed, war = 100, intellect = 100)
+            if (next.log.any { "阵亡" in it }) lived = false
+            if (next.log.any { "败退" in it }) {
+                fled = true
+                assertTrue(next.fighters.getValue("boss").alive)
+                assertEquals(null, next.fighters.getValue("boss").captiveOf)
+            }
+            lived = lived || next.fighters.getValue("boss").alive
+        }
+        assertTrue(fled)
+        assertTrue(lived)
+        val calm = heavy(atlas, 1, war = 100, intellect = 0)
+        assertTrue(calm.fighters.getValue("boss").alive)
+        assertTrue(calm.log.none { "阵亡" in it || "败退" in it })
+    }
+
+    private fun heavy(atlas: Atlas, seed: Int, war: Int, intellect: Int): FieldState {
+        val boss = fighter("boss", "主将", war = war).copy(lead = 80, intellect = intellect)
+        val yan = fighter("yan", "颜良", war = 100).copy(lead = 40)
+        val cao = fighter("cao", "曹操", war = 40).copy(lead = 80)
+        val foe = band("foe", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 100, leader = "boss").copy(deputyIds = listOf("yan"))
+        val self = band("self", "cao", 0, 0, TroopKind.SPEAR, soldiers = 4000, leader = "cao")
+        val state = FieldState(
+            listOf(self, foe),
+            emptyMap(),
+            mapOf("boss" to boss, "yan" to yan, "cao" to cao),
+            emptyList(),
+            "cao",
+            seed,
+        )
+        return FieldRules.strike(state, "self", 1, 0, "yan", atlas)
+    }
+
+    private fun line(): Map<Hex, Terrain> = mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN)
+
+    private fun fighter(id: String, name: String, war: Int = 70, charm: Int = 60, loyalty: String = "义重") = Fighter(
+        id = id,
+        name = name,
+        lead = 70,
+        war = war,
+        intellect = 60,
+        politics = 60,
+        charm = charm,
+        spear = "A",
+        halberd = "B",
+        bow = "C",
+        cavalry = "A",
+        loyalty = loyalty,
+        affinity = 10,
+    )
+
+    private fun band(
+        id: String,
+        force: String,
+        q: Int,
+        r: Int,
+        kind: TroopKind,
+        soldiers: Int = 1000,
+        leader: String = id,
+        inside: Boolean = false,
+        siteId: String? = null,
+    ) = Band(id, force, q, r, leader, emptyList(), kind, soldiers, 100, 12, siteId, inside)
+
+    private fun arena(bands: List<Band>, rng: Int = 1): FieldState {
+        return FieldState(bands, emptyMap(), emptyMap(), emptyList(), "cao", rng)
+    }
+
+    private fun FieldState.withFighters(vararg people: Fighter): FieldState {
+        return copy(fighters = fighters + people.associateBy { it.id })
+    }
+}
+
+private class FlatAtlas(
+    private val cells: Map<Hex, Terrain>,
+    private val sites: Map<Hex, String> = emptyMap(),
+) : Atlas {
+    override fun terrain(q: Int, r: Int): Terrain? = cells[Hex(q, r)]
+
+    override fun neighbors(q: Int, r: Int): List<Hex> {
+        val deltas = listOf(1 to 0, 1 to -1, 0 to -1, -1 to 0, -1 to 1, 0 to 1)
+        return deltas.map { Hex(q + it.first, r + it.second) }.filter { it in cells }
+    }
+
+    override fun siteAt(q: Int, r: Int): String? = sites[Hex(q, r)]
+
+    override fun hexOf(siteId: String): Hex? = sites.entries.find { it.value == siteId }?.key
+}
