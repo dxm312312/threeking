@@ -138,10 +138,17 @@ class FieldBattleTest {
     fun cityGroundWallsAndSiegeStores() {
         val open = { _: Int, _: Int -> true }
         assertEquals(7, CityWorks.hexes(SiteKind.CITY, 1, Hex(0, 0), open).size)
-        assertEquals(1, CityWorks.hexes(SiteKind.CITY, 2, Hex(0, 0), open).size)
-        assertEquals(1, CityWorks.hexes(SiteKind.CITY, 3, Hex(0, 0), open).size)
+        assertEquals(listOf(Hex(0, 0), Hex(1, 0), Hex(-1, 0)), CityWorks.hexes(SiteKind.CITY, 2, Hex(0, 0), open))
+        assertEquals(3, CityWorks.hexes(SiteKind.CITY, 3, Hex(0, 0), open).size)
         assertEquals(listOf(Hex(0, 0), Hex(1, 0), Hex(-1, 0)), CityWorks.hexes(SiteKind.PASS, 3, Hex(0, 0), open))
         assertEquals(3, CityWorks.hexes(SiteKind.PORT, 2, Hex(0, 0), open).size)
+        val onlyEast = { q: Int, r: Int -> (q == 0 && r == 0) || (q == 1 && r == 0) }
+        assertEquals(listOf(Hex(0, 0), Hex(1, 0)), CityWorks.hexes(SiteKind.CITY, 2, Hex(0, 0), onlyEast))
+        assertEquals(listOf(Hex(0, 0)), CityWorks.hexes(SiteKind.PORT, 2, Hex(0, 0)) { q, r -> q == 0 && r == 0 })
+        val wedge = { q: Int, r: Int -> (q == 0 && r == 0) || (q == 1 && r == 0) || (q == 1 && r == -1) }
+        val wedged = CityWorks.hexes(SiteKind.PASS, 3, Hex(0, 0), wedge)
+        assertEquals(3, wedged.size)
+        assertTrue(Hex(1, 0) in wedged && Hex(1, -1) in wedged)
         assertEquals(160, CityWorks.wallMax(SiteKind.CITY, 1))
         assertEquals(100, CityWorks.wallMax(SiteKind.CITY, 2))
         assertEquals(60, CityWorks.wallMax(SiteKind.CITY, 3))
@@ -187,19 +194,12 @@ class FieldBattleTest {
         siege = siege.copy(holds = mapOf("ping" to Hold("ping", "平原", "yuan")))
         siege = FieldRules.strike(siege, "self", 1, 0, "yan", wide)
         assertEquals("yuan", siege.holds.getValue("ping").forceId)
+        assertTrue(siege.bands.none { it.id == "left" && it.soldiers > 0 })
         siege = siege.copy(bands = siege.bands.map { if (it.id == "self") it.copy(acted = false, moved = false) else it })
-        val missed = FieldRules.strike(siege, "self", 1, 0, "yan", wide)
-        assertTrue(missed.log.any { "别的格子" in it })
-        assertEquals("yuan", missed.holds.getValue("ping").forceId)
-        val finished = FieldRules.strike(
-            missed.copy(bands = missed.bands.map { if (it.id == "self") it.copy(acted = false, moved = false) else it }),
-            "self",
-            0,
-            1,
-            "chun",
-            wide,
-        )
-        assertEquals("cao", finished.holds.getValue("ping").forceId)
+        val through = FieldRules.strike(siege, "self", 1, 0, "chun", wide)
+        assertTrue(through.log.none { "别的格子" in it })
+        assertEquals("cao", through.holds.getValue("ping").forceId)
+        assertTrue(through.bands.none { it.inside && it.siteId == "ping" && it.soldiers > 0 })
 
         val yard = FlatAtlas(mapOf(Hex(0, 0) to Terrain.ROAD, Hex(1, 0) to Terrain.ROAD), mapOf(Hex(1, 0) to "ye"))
         val guard = band("g", "cao", 1, 0, TroopKind.SPEAR, soldiers = 100, leader = "cao", inside = true, siteId = "ye")

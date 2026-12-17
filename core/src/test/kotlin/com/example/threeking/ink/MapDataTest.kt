@@ -51,11 +51,17 @@ class MapDataTest {
                 assertTrue("$token 被 ${site.id} 和别的城同时占了", claimed.add(token))
                 assertEquals(site.id, atlas.siteAt(hex.q, hex.r))
             }
-            when (site.kind) {
-                SiteKind.CITY -> assertEquals(if (site.tier <= 1) 7 else 1, foot.size)
-                SiteKind.PASS, SiteKind.PORT -> assertEquals(3, foot.size)
+            val centerDist = foot.maxOf { FieldRules.hexDist(center.q, center.r, it.q, it.r) }
+            assertTrue("${site.name} 占到了中心两格以外", centerDist <= 1)
+            if (site.kind == SiteKind.CITY && site.tier <= 1) {
+                assertEquals(site.name, 7, foot.size)
+            } else {
+                assertTrue("${site.name} 占了 ${foot.size} 格", foot.size in 1..3)
             }
         }
+        val ordinary = sites.filter { it.kind != SiteKind.CITY || it.tier > 1 }
+        val tiles = ordinary.sumOf { atlas.footprint(it.id).size }
+        assertTrue("普通城、关、港应占出中心以外的格子", tiles > ordinary.size)
     }
 
     @Test

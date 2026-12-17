@@ -37,7 +37,9 @@ class HexAtlas(grid: HexGrid, sites: List<Site>) : Atlas {
             siteByHex[id] = site.id
             hexBySite[site.id] = hex
         }
-        for (site in sites) {
+        val capitals = sites.filter { it.kind == SiteKind.CITY && it.tier <= 1 }
+        val later = sites.filter { it.kind != SiteKind.CITY || it.tier > 1 }
+        for (site in capitals + later) {
             val center = hexBySite[site.id] ?: continue
             val owned = CityWorks.hexes(site.kind, site.tier, center) { q, r ->
                 val id = key(q, r)

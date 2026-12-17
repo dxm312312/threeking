@@ -5,6 +5,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
 import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.PixmapIO
@@ -94,6 +95,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         TerrainField.roads = roadsOf(sites)
         TerrainField.ports = sites.filter { it.kind == SiteKind.PORT }.map { it.x to it.y }
         grid = HexGrid()
+        atlas = HexAtlas(grid, sites)
         loadFont()
         Gdx.app.log("InkMap", "陆地格 ${grid.cells.size}")
         battleDir = battleShotDirectory(args)
@@ -236,15 +238,19 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         shapes.projectionMatrix = camera.combined
         val inPlay = playBattle && !awaitingForce
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
         if (inPlay && reach.isNotEmpty()) {
-            shapes.begin(ShapeRenderer.ShapeType.Filled)
             shapes.color = Color(0.22f, 0.38f, 0.24f, 0.42f)
             for (hex in reach) {
                 val cell = grid.at(hex.q, hex.r) ?: continue
                 shapes.circle(cell.x, worldY(cell.y), grid.size * 0.42f)
             }
-            shapes.end()
         }
+        paintSites()
+        if (inPlay) paintArmies()
+        shapes.end()
         shapes.begin(ShapeRenderer.ShapeType.Line)
         Gdx.gl.glLineWidth(2.6f)
         shapes.color = Color(0.97f, 0.93f, 0.84f, 0.78f)
@@ -262,13 +268,28 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         val picked = selectedSite
         val ground = atlas
+        if (ground != null) {
+            Gdx.gl.glLineWidth(1.8f)
+            for (site in sites) {
+                if (site.id == picked?.id) continue
+                val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
+                shapes.color = Color(tint.r * 0.45f, tint.g * 0.45f, tint.b * 0.45f, 0.9f)
+                for (spot in ground.footprint(site.id)) {
+                    val cell = grid.at(spot.q, spot.r) ?: continue
+                    hex(cell.x, worldY(cell.y), grid.size * 0.98f)
+                }
+            }
+        }
         if (picked != null && ground != null) {
-            shapes.color = Color(0.55f, 0.12f, 0.08f, 0.9f)
+            Gdx.gl.glLineWidth(2.8f)
+            shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
             for (spot in ground.footprint(picked.id)) {
                 val cell = grid.at(spot.q, spot.r) ?: continue
                 hex(cell.x, worldY(cell.y), grid.size * 0.98f)
             }
         }
+        if (inPlay) outlineArmy()
+        Gdx.gl.glLineWidth(1f)
         if (inPlay && path.size >= 2) {
             shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
             for (i in 0 until path.size - 1) {
@@ -293,12 +314,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         hudCamera.update()
         shapes.projectionMatrix = hudCamera.combined
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        for (site in sites) {
-            val p = project(site.x, site.y)
-            val owner = campaign?.holds?.get(site.id)?.forceId ?: site.startForce
-            drawMarker(p.x, p.y, site, owner)
-        }
-        if (inPlay) drawBandMarks()
         if (inPlay) drawBattlePanel() else if (!awaitingForce && hasPick) drawPanel()
         for (button in buttons) {
             val active = buttonActive(button)
@@ -338,42 +353,54 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.end()
     }
 
-    private fun drawMarker(x: Float, y: Float, site: Site, owner: String?) {
-        val selected = site.id == selectedSite?.id
-        if (selected) {
-            shapes.color = Color(0.62f, 0.16f, 0.10f, 0.95f)
-            shapes.circle(x, y, 16f)
+    private fun paintSites() {
+        val ground = atlas ?: return
+        for (site in sites) {
+            val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
+            val selected = site.id == selectedSite?.id
+            shapes.color = Color(tint.r, tint.g, tint.b, if (selected) 0.70f else 0.46f)
+            for (spot in ground.footprint(site.id)) {
+                val cell = grid.at(spot.q, spot.r) ?: continue
+                fillHex(cell.x, worldY(cell.y), grid.size * 0.92f)
+            }
         }
-        val flag = forceColor(owner)
-        when (site.kind) {
-            SiteKind.CITY -> {
-                val big = site.tier == 1
-                val w = if (big) 16f else 12f
-                val h = if (big) 11f else 8f
-                shapes.color = Color(0.93f, 0.90f, 0.82f, 1f)
-                shapes.rect(x - w / 2f, y - h / 2f, w, h)
-                shapes.color = Color(0.18f, 0.14f, 0.10f, 1f)
-                shapes.triangle(x - w / 2f - 2f, y + h / 2f, x + w / 2f + 2f, y + h / 2f, x, y + h / 2f + 7f)
-                shapes.color = flag
-                shapes.rect(x + w / 2f + 1f, y, 3f, 8f)
-                if (style == InkStyle.SEAL && big) {
-                    shapes.color = Color(0.65f, 0.12f, 0.10f, 0.9f)
-                    shapes.circle(x, y - 14f, 4f)
-                }
-            }
-            SiteKind.PASS -> {
-                shapes.color = Color(0.20f, 0.16f, 0.12f, 1f)
-                shapes.rect(x - 8f, y - 6f, 4f, 12f)
-                shapes.rect(x + 4f, y - 6f, 4f, 12f)
-                shapes.rect(x - 8f, y + 4f, 16f, 3f)
-                shapes.color = flag
-                shapes.rect(x + 9f, y + 2f, 3f, 7f)
-            }
-            SiteKind.PORT -> {
-                shapes.color = Color(0.16f, 0.22f, 0.28f, 1f)
-                shapes.triangle(x - 8f, y + 1f, x + 8f, y + 1f, x, y - 6f)
-                shapes.rect(x - 1f, y + 1f, 2f, 8f)
-            }
+    }
+
+    private fun paintArmies() {
+        val state = campaign ?: return
+        for (band in state.bands) {
+            if (!bandVisible(band)) continue
+            val cell = grid.at(band.q, band.r) ?: continue
+            val tint = forceColor(band.forceId)
+            shapes.color = Color(tint.r, tint.g, tint.b, 0.96f)
+            fillHex(cell.x, worldY(cell.y), grid.size * 0.92f)
+        }
+    }
+
+    private fun outlineArmy() {
+        val state = campaign ?: return
+        val band = state.bands.find { it.id == selectedBandId } ?: return
+        if (!bandVisible(band)) return
+        val cell = grid.at(band.q, band.r) ?: return
+        shapes.color = Color(0.97f, 0.93f, 0.78f, 0.98f)
+        hex(cell.x, worldY(cell.y), grid.size * 0.92f)
+    }
+
+    private fun bandVisible(band: Band): Boolean {
+        return !band.inside || battleDir != null || camera.zoom < 0.72f || band.siteId == selectedSite?.id
+    }
+
+    private fun fillHex(cx: Float, cy: Float, size: Float) {
+        val xs = FloatArray(6)
+        val ys = FloatArray(6)
+        for (i in 0 until 6) {
+            val angle = Math.toRadians((60 * i - 30).toDouble())
+            xs[i] = cx + size * cos(angle).toFloat()
+            ys[i] = cy + size * sin(angle).toFloat()
+        }
+        for (i in 0 until 6) {
+            val next = (i + 1) % 6
+            shapes.triangle(cx, cy, xs[i], ys[i], xs[next], ys[next])
         }
     }
 
@@ -397,28 +424,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             titleFont.draw(batch, selectedTerrain.label, 32f, 164f)
             font.draw(batch, terrainPoint, 32f, 128f)
             font.draw(batch, "点一座城、关或港", 32f, 100f)
-        }
-    }
-
-    private fun drawBandMarks() {
-        val state = campaign ?: return
-        for (band in state.bands) {
-            val show = !band.inside || battleDir != null || camera.zoom < 0.72f || band.siteId == selectedSite?.id
-            if (!show) continue
-            val cell = grid.at(band.q, band.r) ?: continue
-            val p = project(cell.x, cell.y)
-            val x = p.x + if (band.inside) 16f else 0f
-            val y = p.y + if (band.inside) 10f else 0f
-            shapes.color = forceColor(band.forceId)
-            shapes.circle(x, y, when {
-                band.inside -> 6f
-                band.supply -> 8f
-                else -> 12f
-            })
-            if (band.id == selectedBandId) {
-                shapes.color = Color(0.96f, 0.91f, 0.72f, 0.95f)
-                shapes.circle(x, y, 5f)
-            }
         }
     }
 
@@ -566,12 +571,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         val siteId = map.siteAt(cell.q, cell.r)
         val hold = siteId?.let { state.holds[it] }
-        if (hold?.forceId != null && hold.forceId != selected.forceId &&
+        if (siteId != null && hold?.forceId != null && hold.forceId != selected.forceId &&
             FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)
         ) {
-            val garrison = state.bands.find {
-                it.inside && it.siteId == siteId && it.q == cell.q && it.r == cell.r && it.soldiers > 0
-            }
+            val garrison = FieldRules.garrisonOf(state, siteId, cell.q, cell.r, namedOfficer ?: "")
             attack(selected, cell.q, cell.r, garrison?.members().orEmpty())
             return true
         }
@@ -834,8 +837,16 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         camera.unproject(cursor)
         val dataX = cursor.x
         val dataY = 1f - cursor.y
-        val nearest = sites.minByOrNull { hypot(it.x - dataX, it.y - dataY) }
         val cell = grid.atWorld(dataX, dataY)
+        val fromHex = cell?.let { spot -> atlas?.siteAt(spot.q, spot.r)?.let { byId[it] } }
+        if (cell != null && fromHex != null) {
+            selectedSite = fromHex
+            selectedTerrain = cell.terrain
+            terrainPoint = ""
+            hasPick = true
+            return
+        }
+        val nearest = sites.minByOrNull { hypot(it.x - dataX, it.y - dataY) }
         if (nearest != null) {
             val p = project(nearest.x, nearest.y)
             val pixel = hypot(p.x - screenX, p.y - (Gdx.graphics.height - screenY))

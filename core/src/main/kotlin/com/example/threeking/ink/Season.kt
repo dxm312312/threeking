@@ -40,7 +40,7 @@ enum class Facility { FARM, MARKET, BARRACKS, WORKSHOP }
 
 enum class RosterFilter { FORCE, CITY, WILD }
 
-/** 城占地、四面城墙、守城物资。小城和普通城仍是中心一格。 */
+/** 城占地、四面城墙、守城物资。州府是中心加六邻。普通城、小城、关、港尽量占到 3 格。 */
 object CityWorks {
     const val WALL_HIT = 10
     const val REPAIR = 10
@@ -52,7 +52,7 @@ object CityWorks {
     private val NAMES = listOf("东墙", "南墙", "西墙", "北墙")
 
     fun span(kind: SiteKind, tier: Int): Int = when (kind) {
-        SiteKind.CITY -> if (tier <= 1) 7 else 1
+        SiteKind.CITY -> if (tier <= 1) 7 else 3
         SiteKind.PASS, SiteKind.PORT -> 3
     }
 

@@ -298,14 +298,21 @@ object FieldRules {
         val siteId = atlas.siteAt(q, r) ?: return state.say("这一格没有敌军。")
         val hold = state.holds[siteId] ?: return state.say("这一格没有敌军。")
         if (hold.forceId == null || hold.forceId == band.forceId) return state.say("这一格没有敌军。")
-        val garrison = state.bands.find { it.inside && it.siteId == siteId && it.soldiers > 0 && it.q == q && it.r == r }
+        val garrison = garrisonOf(state, siteId, q, r, officerId)
         if (garrison == null) {
-            if (state.bands.any { it.inside && it.siteId == siteId && it.soldiers > 0 }) return state.say("守军还在别的格子上。")
             val (taken, line) = takeSite(state.markActed(band.id), siteId, band.forceId, hold)
             return taken.say(line)
         }
         if (garrison.members().isNotEmpty() && officerId !in garrison.members()) return state.say("点名的人不在这支部队里。")
-        return clash(state, band, garrison, officerId, atlas, tactic, city = true)
+        val originQ = garrison.q
+        val originR = garrison.r
+        val placed = if (originQ == q && originR == r) garrison else garrison.copy(q = q, r = r)
+        val staged = if (placed === garrison) state else state.put(placed)
+        val fought = clash(staged, band, placed, officerId, atlas, tactic, city = true)
+        if (placed === garrison) return fought
+        val kept = fought.bands.find { it.id == garrison.id } ?: return fought
+        if (!kept.inside || kept.siteId != siteId) return fought
+        return fought.put(kept.copy(q = originQ, r = originR))
     }
 
     fun deploy(state: FieldState, siteId: String, atlas: Atlas): FieldState {
@@ -776,16 +783,28 @@ object FieldRules {
     private fun guardStrike(state: FieldState, bandId: String, atlas: Atlas): FieldState {
         val band = state.bands.find { it.id == bandId } ?: return state
         if (band.acted || band.siteId == null) return state
-        val hex = Hex(band.q, band.r)
-        val prey = state.bands.firstOrNull {
-            !it.inside && it.forceId == state.humanId && it.soldiers > 0 && hexDist(hex.q, hex.r, it.q, it.r) == 1
+        val home = Hex(band.q, band.r)
+        val foot = atlas.footprint(band.siteId).ifEmpty { listOf(home) }
+        val footSet = foot.toSet()
+        val prey = state.bands.firstOrNull { other ->
+            !other.inside && other.forceId == state.humanId && other.soldiers > 0 &&
+                Hex(other.q, other.r) !in footSet &&
+                foot.any { hexDist(it.q, it.r, other.q, other.r) == 1 }
         } ?: return state
         val named = prey.leaderId ?: return state
-        val fake = band.copy(inside = false, q = hex.q, r = hex.r, acted = false)
+        val contact = foot.minBy { hexDist(it.q, it.r, prey.q, prey.r) }
+        val fake = band.copy(inside = false, q = contact.q, r = contact.r, acted = false)
         val staged = state.put(fake)
         val struck = strike(staged, band.id, prey.q, prey.r, named, atlas, byAi = true)
         val kept = struck.bands.find { it.id == band.id } ?: return struck
-        return struck.put(kept.copy(inside = true, siteId = band.siteId, q = hex.q, r = hex.r, acted = true))
+        return struck.put(kept.copy(inside = true, siteId = band.siteId, q = home.q, r = home.r, acted = true))
+    }
+
+    internal fun garrisonOf(state: FieldState, siteId: String, q: Int, r: Int, officerId: String): Band? {
+        val inside = state.bands.filter { it.inside && it.siteId == siteId && it.soldiers > 0 }
+        return inside.find { officerId.isNotEmpty() && officerId in it.members() }
+            ?: inside.find { it.q == q && it.r == r }
+            ?: inside.firstOrNull()
     }
 
     private fun feed(state: FieldState, atlas: Atlas): FieldState {
