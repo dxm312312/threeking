@@ -424,10 +424,9 @@ object FieldRules {
         return current.say("第 $finished 旬结束。城外的仗还在。")
     }
 
+    /** 方格步数。只算上下左右，斜向要走两步。 */
     fun hexDist(aq: Int, ar: Int, bq: Int, br: Int): Int {
-        val dq = aq - bq
-        val dr = ar - br
-        return maxOf(abs(dq), abs(dr), abs(-dq - dr))
+        return abs(aq - bq) + abs(ar - br)
     }
 
     private fun clash(

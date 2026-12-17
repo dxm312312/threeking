@@ -54,7 +54,7 @@ class MapDataTest {
             val centerDist = foot.maxOf { FieldRules.hexDist(center.q, center.r, it.q, it.r) }
             assertTrue("${site.name} 占到了中心两格以外", centerDist <= 1)
             if (site.kind == SiteKind.CITY && site.tier <= 1) {
-                assertEquals(site.name, 7, foot.size)
+                assertEquals(site.name, 5, foot.size)
             } else {
                 assertTrue("${site.name} 占了 ${foot.size} 格", foot.size in 1..3)
             }

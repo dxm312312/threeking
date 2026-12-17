@@ -18,9 +18,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.ScreenUtils
-import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
 
 /**
  * 横屏水墨大地图。第 2 期在这张图上移动部队、交战、占城。
@@ -168,8 +166,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun bakeSync() {
         val started = System.currentTimeMillis()
-        for (item in InkStyle.entries) textures[item] = InkBake.texture(item, sites)
-        Gdx.app.log("InkMap", "三张底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
+        val pixmap = InkBake.pixmap(style, sites)
+        for (item in InkStyle.entries) textures[item] = textureOf(copyOf(pixmap))
+        pixmap.dispose()
+        Gdx.app.log("InkMap", "底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
     }
 
     private fun bakeAsync() {
@@ -177,18 +177,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val first = style
         Thread {
             try {
-                val order = ArrayList<InkStyle>()
-                order.add(first)
-                for (item in InkStyle.entries) if (item != first) order.add(item)
-                for (item in order) {
-                    val pixmap = InkBake.pixmap(item, sites)
-                    Gdx.app.postRunnable {
-                        upload(item, pixmap)
-                        if (textures.size == InkStyle.entries.size) {
-                            Gdx.app.log("InkMap", "三张底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
-                        }
-                        if (playBattle && textures.containsKey(first)) openCampaign()
-                    }
+                val pixmap = InkBake.pixmap(first, sites)
+                Gdx.app.postRunnable {
+                    for (item in InkStyle.entries) upload(item, copyOf(pixmap))
+                    pixmap.dispose()
+                    Gdx.app.log("InkMap", "底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
+                    if (playBattle) openCampaign()
                 }
             } catch (error: Throwable) {
                 Gdx.app.error("InkMap", "底图烘焙失败", error)
@@ -197,6 +191,19 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             name = "ink-bake"
             isDaemon = true
         }.start()
+    }
+
+    private fun copyOf(pixmap: Pixmap): Pixmap {
+        val copy = Pixmap(pixmap.width, pixmap.height, pixmap.format)
+        copy.drawPixmap(pixmap, 0, 0)
+        return copy
+    }
+
+    private fun textureOf(pixmap: Pixmap): Texture {
+        val texture = Texture(pixmap)
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        pixmap.dispose()
+        return texture
     }
 
     private fun upload(item: InkStyle, pixmap: Pixmap) {
@@ -245,7 +252,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             shapes.color = Color(0.22f, 0.38f, 0.24f, 0.42f)
             for (hex in reach) {
                 val cell = grid.at(hex.q, hex.r) ?: continue
-                shapes.circle(cell.x, worldY(cell.y), grid.size * 0.42f)
+                fillSquare(cell.x, worldY(cell.y), grid.size * 0.46f)
             }
         }
         paintSites()
@@ -263,8 +270,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.gl.glLineWidth(1f)
         if (showHex) {
             val hexAlpha = if (camera.zoom > 0.75f) 0.11f else 0.28f
-            shapes.color = Color(0.15f, 0.13f, 0.10f, if (style == InkStyle.SEAL) hexAlpha + 0.08f else hexAlpha)
-            for (cell in grid.cells) hex(cell.x, worldY(cell.y), grid.size * 0.98f)
+            shapes.color = Color(0.25f, 0.28f, 0.32f, hexAlpha)
+            for (cell in grid.cells) square(cell.x, worldY(cell.y), grid.size * 0.48f)
         }
         val picked = selectedSite
         val ground = atlas
@@ -276,7 +283,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 shapes.color = Color(tint.r * 0.45f, tint.g * 0.45f, tint.b * 0.45f, 0.9f)
                 for (spot in ground.footprint(site.id)) {
                     val cell = grid.at(spot.q, spot.r) ?: continue
-                    hex(cell.x, worldY(cell.y), grid.size * 0.98f)
+                    square(cell.x, worldY(cell.y), grid.size * 0.48f)
                 }
             }
         }
@@ -285,7 +292,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
             for (spot in ground.footprint(picked.id)) {
                 val cell = grid.at(spot.q, spot.r) ?: continue
-                hex(cell.x, worldY(cell.y), grid.size * 0.98f)
+                square(cell.x, worldY(cell.y), grid.size * 0.48f)
             }
         }
         if (inPlay) outlineArmy()
@@ -303,7 +310,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val cell = grid.at(ghostHex.q, ghostHex.r)
             if (cell != null) {
                 shapes.color = Color(0.45f, 0.16f, 0.12f, 0.9f)
-                shapes.circle(cell.x, worldY(cell.y), grid.size * 0.7f)
+                square(cell.x, worldY(cell.y), grid.size * 0.42f)
             }
         }
         shapes.end()
@@ -381,12 +388,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val ground = atlas ?: return
         for (site in sites) {
             val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
-            val selected = site.id == selectedSite?.id
-            shapes.color = Color(tint.r, tint.g, tint.b, if (selected) 0.70f else 0.46f)
-            for (spot in ground.footprint(site.id)) {
-                val cell = grid.at(spot.q, spot.r) ?: continue
-                fillHex(cell.x, worldY(cell.y), grid.size * 0.92f)
-            }
+            val center = ground.hexOf(site.id) ?: continue
+            val cell = grid.at(center.q, center.r) ?: continue
+            val scale = if (site.kind == SiteKind.CITY && site.tier <= 1) 1.35f else 1f
+            drawSiteIcon(site.kind, cell.x, worldY(cell.y), grid.size * scale, tint)
         }
     }
 
@@ -396,8 +401,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (!bandVisible(band)) continue
             val cell = grid.at(band.q, band.r) ?: continue
             val tint = forceColor(band.forceId)
-            shapes.color = Color(tint.r, tint.g, tint.b, 0.96f)
-            fillHex(cell.x, worldY(cell.y), grid.size * 0.92f)
+            drawArmyToken(cell.x, worldY(cell.y), grid.size * 0.48f, tint)
         }
     }
 
@@ -407,25 +411,70 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (!bandVisible(band)) return
         val cell = grid.at(band.q, band.r) ?: return
         shapes.color = Color(0.97f, 0.93f, 0.78f, 0.98f)
-        hex(cell.x, worldY(cell.y), grid.size * 0.92f)
+        square(cell.x, worldY(cell.y), grid.size * 0.48f)
+    }
+
+    private fun drawArmyToken(cx: Float, cy: Float, half: Float, tint: Color) {
+        shapes.color = Color(tint.r, tint.g, tint.b, 0.96f)
+        shapes.rect(cx - half, cy - half, half * 2f, half * 2f)
+        shapes.color = Color(0.96f, 0.94f, 0.88f, 0.95f)
+        shapes.rect(cx - half * 0.34f, cy - half * 0.12f, half * 0.68f, half * 0.24f)
+    }
+
+    private fun drawSiteIcon(kind: SiteKind, cx: Float, cy: Float, s: Float, tint: Color) {
+        when (kind) {
+            SiteKind.PASS -> drawPassIcon(cx, cy, s, tint)
+            SiteKind.PORT -> drawPortIcon(cx, cy, s, tint)
+            SiteKind.CITY -> drawCityIcon(cx, cy, s, tint)
+        }
+    }
+
+    private fun drawCityIcon(cx: Float, cy: Float, s: Float, tint: Color) {
+        val wall = Color(0.36f, 0.33f, 0.28f, 1f)
+        val roof = Color(0.20f, 0.18f, 0.16f, 1f)
+        shapes.color = wall
+        shapes.rect(cx - s * 0.42f, cy - s * 0.28f, s * 0.84f, s * 0.46f)
+        shapes.color = Color(0.93f, 0.90f, 0.82f, 1f)
+        shapes.rect(cx - s * 0.10f, cy - s * 0.28f, s * 0.20f, s * 0.22f)
+        shapes.color = roof
+        shapes.triangle(cx - s * 0.50f, cy + s * 0.12f, cx + s * 0.50f, cy + s * 0.12f, cx, cy + s * 0.48f)
+        shapes.rect(cx + s * 0.16f, cy + s * 0.10f, s * 0.035f, s * 0.34f)
+        shapes.color = tint
+        shapes.rect(cx + s * 0.19f, cy + s * 0.24f, s * 0.22f, s * 0.14f)
+    }
+
+    private fun drawPassIcon(cx: Float, cy: Float, s: Float, tint: Color) {
+        val rock = Color(0.42f, 0.40f, 0.36f, 1f)
+        shapes.color = rock
+        shapes.triangle(cx - s * 0.62f, cy - s * 0.16f, cx - s * 0.08f, cy - s * 0.16f, cx - s * 0.36f, cy + s * 0.46f)
+        shapes.triangle(cx + s * 0.08f, cy - s * 0.16f, cx + s * 0.62f, cy - s * 0.16f, cx + s * 0.36f, cy + s * 0.46f)
+        shapes.color = Color(0.28f, 0.26f, 0.22f, 1f)
+        shapes.rect(cx - s * 0.14f, cy - s * 0.28f, s * 0.28f, s * 0.36f)
+        shapes.color = Color(0.93f, 0.90f, 0.82f, 1f)
+        shapes.rect(cx - s * 0.06f, cy - s * 0.28f, s * 0.12f, s * 0.18f)
+        shapes.color = tint
+        shapes.rect(cx + s * 0.10f, cy + s * 0.02f, s * 0.14f, s * 0.10f)
+    }
+
+    private fun drawPortIcon(cx: Float, cy: Float, s: Float, tint: Color) {
+        shapes.color = Color(0.45f, 0.66f, 0.76f, 1f)
+        shapes.rect(cx - s * 0.55f, cy - s * 0.28f, s * 1.1f, s * 0.28f)
+        shapes.color = Color(0.42f, 0.32f, 0.20f, 1f)
+        shapes.rect(cx - s * 0.08f, cy - s * 0.16f, s * 0.55f, s * 0.08f)
+        shapes.rect(cx + s * 0.18f, cy - s * 0.02f, s * 0.28f, s * 0.20f)
+        shapes.color = Color(0.24f, 0.20f, 0.16f, 1f)
+        shapes.triangle(cx + s * 0.12f, cy + s * 0.16f, cx + s * 0.52f, cy + s * 0.16f, cx + s * 0.32f, cy + s * 0.32f)
+        shapes.rect(cx - s * 0.42f, cy - s * 0.20f, s * 0.22f, s * 0.10f)
+        shapes.color = tint
+        shapes.rect(cx + s * 0.28f, cy + s * 0.18f, s * 0.12f, s * 0.08f)
     }
 
     private fun bandVisible(band: Band): Boolean {
         return !band.inside || battleDir != null || camera.zoom < 0.72f || band.siteId == selectedSite?.id
     }
 
-    private fun fillHex(cx: Float, cy: Float, size: Float) {
-        val xs = FloatArray(6)
-        val ys = FloatArray(6)
-        for (i in 0 until 6) {
-            val angle = Math.toRadians((60 * i - 30).toDouble())
-            xs[i] = cx + size * cos(angle).toFloat()
-            ys[i] = cy + size * sin(angle).toFloat()
-        }
-        for (i in 0 until 6) {
-            val next = (i + 1) % 6
-            shapes.triangle(cx, cy, xs[i], ys[i], xs[next], ys[next])
-        }
+    private fun fillSquare(cx: Float, cy: Float, half: Float) {
+        shapes.rect(cx - half, cy - half, half * 2f, half * 2f)
     }
 
     private fun drawPanel() {
@@ -831,25 +880,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         return "$kind · $region$rank"
     }
 
-    private fun hex(cx: Float, cy: Float, size: Float) {
-        var prevX = 0f
-        var prevY = 0f
-        var firstX = 0f
-        var firstY = 0f
-        for (i in 0 until 6) {
-            val angle = Math.toRadians((60 * i - 30).toDouble())
-            val x = cx + size * cos(angle).toFloat()
-            val y = cy + size * sin(angle).toFloat()
-            if (i == 0) {
-                firstX = x
-                firstY = y
-            } else {
-                shapes.line(prevX, prevY, x, y)
-            }
-            prevX = x
-            prevY = y
-        }
-        shapes.line(prevX, prevY, firstX, firstY)
+    private fun square(cx: Float, cy: Float, half: Float) {
+        shapes.rect(cx - half, cy - half, half * 2f, half * 2f)
     }
 
     private fun project(dataX: Float, dataY: Float): Vector3 {

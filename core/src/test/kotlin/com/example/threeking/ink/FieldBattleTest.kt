@@ -137,7 +137,7 @@ class FieldBattleTest {
     @Test
     fun cityGroundWallsAndSiegeStores() {
         val open = { _: Int, _: Int -> true }
-        assertEquals(7, CityWorks.hexes(SiteKind.CITY, 1, Hex(0, 0), open).size)
+        assertEquals(5, CityWorks.hexes(SiteKind.CITY, 1, Hex(0, 0), open).size)
         assertEquals(listOf(Hex(0, 0), Hex(1, 0), Hex(-1, 0)), CityWorks.hexes(SiteKind.CITY, 2, Hex(0, 0), open))
         assertEquals(3, CityWorks.hexes(SiteKind.CITY, 3, Hex(0, 0), open).size)
         assertEquals(listOf(Hex(0, 0), Hex(1, 0), Hex(-1, 0)), CityWorks.hexes(SiteKind.PASS, 3, Hex(0, 0), open))
@@ -145,10 +145,13 @@ class FieldBattleTest {
         val onlyEast = { q: Int, r: Int -> (q == 0 && r == 0) || (q == 1 && r == 0) }
         assertEquals(listOf(Hex(0, 0), Hex(1, 0)), CityWorks.hexes(SiteKind.CITY, 2, Hex(0, 0), onlyEast))
         assertEquals(listOf(Hex(0, 0)), CityWorks.hexes(SiteKind.PORT, 2, Hex(0, 0)) { q, r -> q == 0 && r == 0 })
-        val wedge = { q: Int, r: Int -> (q == 0 && r == 0) || (q == 1 && r == 0) || (q == 1 && r == -1) }
+        val wedge = { q: Int, r: Int -> (q == 0 && r == 0) || (q == 1 && r == 0) || (q == 0 && r == 1) }
         val wedged = CityWorks.hexes(SiteKind.PASS, 3, Hex(0, 0), wedge)
         assertEquals(3, wedged.size)
-        assertTrue(Hex(1, 0) in wedged && Hex(1, -1) in wedged)
+        assertTrue(Hex(1, 0) in wedged && Hex(0, 1) in wedged)
+        assertFalse(Hex(1, 1) in wedged)
+        assertEquals(2, FieldRules.hexDist(0, 0, 1, 1))
+        assertEquals(1, FieldRules.hexDist(0, 0, 0, 1))
         assertEquals(160, CityWorks.wallMax(SiteKind.CITY, 1))
         assertEquals(100, CityWorks.wallMax(SiteKind.CITY, 2))
         assertEquals(60, CityWorks.wallMax(SiteKind.CITY, 3))
@@ -599,7 +602,7 @@ private class FlatAtlas(
     override fun terrain(q: Int, r: Int): Terrain? = cells[Hex(q, r)]
 
     override fun neighbors(q: Int, r: Int): List<Hex> {
-        val deltas = listOf(1 to 0, 1 to -1, 0 to -1, -1 to 0, -1 to 1, 0 to 1)
+        val deltas = HexGrid.NEIGHBORS
         return deltas.map { Hex(q + it.first, r + it.second) }.filter { it in cells }
     }
 

@@ -40,19 +40,19 @@ enum class Facility { FARM, MARKET, BARRACKS, WORKSHOP }
 
 enum class RosterFilter { FORCE, CITY, WILD }
 
-/** 城占地、四面城墙、守城物资。州府是中心加六邻。普通城、小城、关、港尽量占到 3 格。 */
+/** 城占地、四面城墙、守城物资。州府是中心加四邻。普通城、小城、关、港尽量占到 3 格。斜向不算。 */
 object CityWorks {
     const val WALL_HIT = 10
     const val REPAIR = 10
     const val PREP_GOLD = 200
     const val PREP_FOOD = 200
 
-    val NEIGHBORS = listOf(1 to 0, 1 to -1, 0 to -1, -1 to 0, -1 to 1, 0 to 1)
-    private val AXES = listOf((1 to 0) to (-1 to 0), (1 to -1) to (-1 to 1), (0 to -1) to (0 to 1))
+    val NEIGHBORS = HexGrid.NEIGHBORS
+    private val AXES = listOf((1 to 0) to (-1 to 0), (0 to 1) to (0 to -1))
     private val NAMES = listOf("东墙", "南墙", "西墙", "北墙")
 
     fun span(kind: SiteKind, tier: Int): Int = when (kind) {
-        SiteKind.CITY -> if (tier <= 1) 7 else 3
+        SiteKind.CITY -> if (tier <= 1) 5 else 3
         SiteKind.PASS, SiteKind.PORT -> 3
     }
 
@@ -87,7 +87,7 @@ object CityWorks {
         out += center
         val want = span(kind, tier)
         if (want <= 1) return out
-        if (want >= 7) {
+        if (want >= 5) {
             for ((dq, dr) in NEIGHBORS) {
                 val q = center.q + dq
                 val r = center.r + dr
@@ -111,18 +111,15 @@ object CityWorks {
         return out
     }
 
-    /** 尖顶格按东南西北四面。关隘只有一面，不走这里。 */
+    /** 方格的东南西北。关隘只有一面，不走这里。斜向按离哪边更近归一面。 */
     fun sideOf(center: Hex, from: Hex): Int {
-        val dq = (from.q - center.q).toDouble()
-        val dr = (from.r - center.r).toDouble()
-        val x = dq + dr / 2.0
-        val y = dr * 0.8660254037844386
-        val deg = Math.toDegrees(kotlin.math.atan2(y, x))
+        val dq = from.q - center.q
+        val dr = from.r - center.r
         return when {
-            deg >= -45.0 && deg < 45.0 -> 0
-            deg >= 45.0 && deg < 135.0 -> 1
-            deg >= -135.0 && deg < -45.0 -> 3
-            else -> 2
+            kotlin.math.abs(dq) >= kotlin.math.abs(dr) && dq > 0 -> 0
+            kotlin.math.abs(dq) >= kotlin.math.abs(dr) && dq < 0 -> 2
+            dr > 0 -> 1
+            else -> 3
         }
     }
 

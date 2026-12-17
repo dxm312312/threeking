@@ -85,9 +85,6 @@ object Hud {
     )
 
     val styleCommands = listOf(
-        "ink" to "纯墨",
-        "wash" to "淡彩",
-        "seal" to "焦墨",
         "hex" to "格线",
         "reset" to "复位",
     )
