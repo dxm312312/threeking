@@ -3,6 +3,7 @@ package com.example.threeking.ink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -142,9 +143,16 @@ class FieldBattleTest {
         val state = arena(listOf(home)).withFighters(fighter("cao", "曹操"), fighter("xun", "荀彧")).copy(
             holds = mapOf("xuchang" to Hold("xuchang", "许昌", "cao")),
         )
-        val next = FieldRules.deploy(state, "xuchang", atlas)
+        val denied = FieldRules.deploy(state, "xuchang", atlas)
+        assertTrue(denied.log.any { "没有粮" in it })
+        assertTrue(denied.bands.none { !it.inside })
+        val next = FieldRules.deploy(state.copy(stocks = mapOf("xuchang" to CityStock(food = 5000))), "xuchang", atlas)
         assertTrue(next.bands.any { it.inside && it.siteId == "xuchang" && it.soldiers > 0 })
-        assertTrue(next.bands.any { !it.inside && it.leaderId == "cao" })
+        assertTrue(next.bands.any { !it.inside && !it.supply && it.leaderId == "cao" })
+        val cart = next.bands.first { it.supply }
+        assertEquals(2400, cart.food)
+        assertEquals(2600, next.stocks.getValue("xuchang").food)
+        assertNull(cart.leaderId)
     }
 
     @Test
@@ -160,6 +168,71 @@ class FieldBattleTest {
         assertTrue(next.log.any { "城外的仗还在" in it })
         val foeAfter = next.bands.first { it.leaderId == "yan" }
         assertTrue(foeAfter.q < 4)
+    }
+
+    @Test
+    fun rationsComeFromTheCartNotTheBand() {
+        val cells = (0..1).associate { Hex(it, 0) to Terrain.ROAD }
+        val atlas = FlatAtlas(cells)
+        val spear = band("spear", "cao", 0, 0, TroopKind.SPEAR, soldiers = 10, leader = "cao").copy(food = 8)
+        val cart = band("cart", "cao", 1, 0, TroopKind.SWORD, soldiers = 0, leader = "cao").copy(supply = true, leaderId = null, food = 100)
+        val fed = FieldRules.endTurn(arena(listOf(spear, cart)).withFighters(fighter("cao", "曹操")), atlas)
+        assertEquals(0, fed.bands.first { it.id == "spear" }.food)
+        assertEquals(90, fed.bands.first { it.supply }.food)
+        assertEquals(10, fed.bands.first { it.id == "spear" }.soldiers)
+        val horse = band("horse", "cao", 0, 0, TroopKind.CAVALRY, soldiers = 10, leader = "cao")
+        val stable = FieldRules.endTurn(arena(listOf(horse, cart)).withFighters(fighter("cao", "曹操")), atlas)
+        assertEquals(70, stable.bands.first { it.supply }.food)
+    }
+
+    @Test
+    fun outOfReachStarvesAfterThreeTurnsAndACutStarvesAtOnce() {
+        val far = (0..6).associate { Hex(it, 0) to Terrain.ROAD }
+        val atlas = FlatAtlas(far)
+        val army = band("army", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val cart = band("cart", "cao", 6, 0, TroopKind.SWORD, soldiers = 0).copy(supply = true, leaderId = null, food = 9000)
+        var state = arena(listOf(army, cart)).withFighters(fighter("cao", "曹操"))
+        repeat(3) { state = FieldRules.endTurn(state, atlas) }
+        val holding = state.bands.first { it.id == "army" }
+        assertEquals(3, holding.dry)
+        assertEquals(100, holding.morale)
+        assertEquals(1000, holding.soldiers)
+        state = FieldRules.endTurn(state, atlas)
+        assertEquals(60, state.bands.first { it.id == "army" }.morale)
+        assertTrue(state.bands.first { it.id == "army" }.starving)
+        state = FieldRules.endTurn(state, atlas)
+        assertEquals(500, state.bands.first { it.id == "army" }.soldiers)
+
+        val line = (0..4).associate { Hex(it, 0) to Terrain.ROAD }
+        val blocked = FlatAtlas(line, mapOf(Hex(2, 0) to "mid"))
+        val near = band("near", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val wagon = band("wagon", "cao", 4, 0, TroopKind.SWORD, soldiers = 0).copy(supply = true, leaderId = null, food = 9000)
+        val wall = band("wall", "yuan", 2, 0, TroopKind.SPEAR, soldiers = 400, leader = "yan", inside = true, siteId = "mid")
+        val cut = arena(listOf(near, wagon, wall)).withFighters(fighter("cao", "曹操"), fighter("yan", "颜良")).copy(
+            holds = mapOf("mid" to Hold("mid", "中路", "yuan")),
+        )
+        val snapped = FieldRules.endTurn(cut, blocked)
+        val hit = snapped.bands.first { it.id == "near" }
+        assertTrue(hit.starving)
+        assertEquals(60, hit.morale)
+        assertEquals(1000, hit.soldiers)
+        assertEquals(9000, snapped.bands.first { it.id == "wagon" }.food)
+    }
+
+    @Test
+    fun wreckedCartHalvesMoraleAndDropsSoldiers() {
+        val cells = (0..2).associate { Hex(it, 0) to Terrain.PLAIN }
+        val atlas = FlatAtlas(cells)
+        val attacker = band("cao", "cao", 0, 0, TroopKind.SPEAR, soldiers = 2000, leader = "cao")
+        val cart = band("cart", "yuan", 1, 0, TroopKind.SWORD, soldiers = 0).copy(supply = true, leaderId = null, food = 400)
+        val dependent = band("dep", "yuan", 2, 0, TroopKind.SPEAR, soldiers = 1000, leader = "yan")
+        val state = arena(listOf(attacker, cart, dependent)).withFighters(fighter("cao", "曹操"), fighter("yan", "颜良"))
+        val next = FieldRules.strike(state, "cao", 1, 0, "", atlas)
+        assertTrue(next.bands.none { it.supply })
+        val left = next.bands.first { it.id == "dep" }
+        assertEquals(50, left.morale)
+        assertEquals(750, left.soldiers)
+        assertTrue(next.log.any { "车上的粮没了" in it })
     }
 
     @Test

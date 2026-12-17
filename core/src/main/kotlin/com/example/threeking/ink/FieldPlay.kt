@@ -83,7 +83,8 @@ object FieldPlay {
             "先在名册里点一名自己的人先选城再点人城里也要有在野武将这一栏没有人" +
             "名册本势力这座城共人存档了读档回到没有存档" +
             "忠诚动摇离开了可装备这三格已经旬结束没有存档读档回到第" +
-            "你是人在选一方势力选完会对准主公所在的城"
+            "你是人在选一方势力选完会对准主公所在的城" +
+            "后勤拨粮装粮断粮被截断士气跌到溃逃剩靠不上砍半溃兵车上的粮没了不能交战城里没有粮带着补给充足离在城里拨出"
 
     fun open(sites: List<Site>, grid: HexGrid): Front {
         val officers = parseOfficers(readRepo("internal/officers/officers.json"))
@@ -128,7 +129,7 @@ object FieldPlay {
                 kind = bestKind(leader),
                 soldiers = soldiers,
                 morale = 100,
-                food = 12,
+                food = 0,
                 siteId = site.id,
                 inside = true,
             )
@@ -306,7 +307,7 @@ object FieldPlay {
             kind = bestKind(fighter),
             soldiers = soldiers,
             morale = 100,
-            food = 12,
+            food = 0,
             siteId = null,
             inside = false,
         )

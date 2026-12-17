@@ -409,7 +409,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val x = p.x + if (band.inside) 16f else 0f
             val y = p.y + if (band.inside) 10f else 0f
             shapes.color = forceColor(band.forceId)
-            shapes.circle(x, y, if (band.inside) 6f else 12f)
+            shapes.circle(x, y, when {
+                band.inside -> 6f
+                band.supply -> 8f
+                else -> 12f
+            })
             if (band.id == selectedBandId) {
                 shapes.color = Color(0.96f, 0.91f, 0.72f, 0.95f)
                 shapes.circle(x, y, 5f)
@@ -438,10 +442,24 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val head = if (band == null) {
             val site = selectedSite
             val owner = site?.let { state.holds[it.id]?.forceId }
-            if (site == null) "还没有选中部队" else "${site.name}  ${Names.forceOf(owner)}"
+            if (site == null) "还没有选中部队" else {
+                val stock = state.stocks[site.id]
+                val grain = if (stock == null) "" else "  人 ${stock.population}  粮 ${stock.food}"
+                "${site.name}  ${Names.forceOf(owner)}$grain"
+            }
         } else {
-            val who = band.leaderId?.let { state.fighters[it]?.name } ?: "守军"
-            "$who  ${band.kind.label}  兵 ${band.soldiers}  气 ${band.morale}  粮 ${band.food}"
+            if (band.supply) {
+                "后勤  粮 ${band.food}"
+            } else {
+                val who = band.leaderId?.let { state.fighters[it]?.name } ?: "守军"
+                val ration = when {
+                    band.inside -> "在城里"
+                    band.starving -> "断粮"
+                    band.dry == 0 -> "补给充足"
+                    else -> "离粮 ${band.dry} 旬"
+                }
+                "$who  ${band.kind.label}  兵 ${band.soldiers}  气 ${band.morale}  $ration"
+            }
         }
         face.draw(batch, head, 28f, 206f)
         val named = namedOfficer?.let { state.fighters[it]?.name }
@@ -686,6 +704,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
                 else FieldRules.deploy(state, site.id, map)
             }
+            "wagon" -> {
+                val site = selectedSite
+                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+                else FieldRules.dispatchSupply(state, site.id, map)
+            }
             "name" -> cycleName()
             "charge" -> {
                 nextTactic = Tactic.CHARGE
@@ -839,7 +862,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "march", "name", "charge", "sway", "turn",
             "train", "govern", "explore", "envoy",
-            "recruit", "drill", "build", "craft", "haul",
+            "recruit", "drill", "build", "craft", "haul", "wagon",
             "save", "load", "roster", "next", "search", "employ", "equip",
             -> if (playBattle && !awaitingForce) pressBattle(id)
             else -> if (id.startsWith("force-")) chooseForce(id.removePrefix("force-"))
@@ -912,7 +935,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val rows = listOf(
                 listOf("march" to "出征", "name" to "点名", "charge" to "冲锋", "sway" to "劝降", "turn" to "结束"),
                 listOf("train" to "训练", "govern" to "内政", "explore" to "探索", "envoy" to "外交"),
-                listOf("recruit" to "征兵", "drill" to "练兵", "build" to "设施", "craft" to "工坊", "haul" to "运输"),
+                listOf("recruit" to "征兵", "drill" to "练兵", "build" to "设施", "craft" to "工坊", "haul" to "运输", "wagon" to "拨粮"),
                 listOf("save" to "存档", "load" to "读档", "roster" to "名册", "next" to "下一位", "search" to "搜索", "employ" to "登用", "equip" to "装备"),
             )
             rows.forEachIndexed { row, actions ->

@@ -21,6 +21,7 @@ data class CityStock(
     val spareWeapon: Kit? = null,
     val spareHorse: Kit? = null,
     val spareRelic: Kit? = null,
+    val population: Int = 0,
     val recruited: Boolean = false,
     val drilled: Boolean = false,
     val built: Boolean = false,
@@ -49,7 +50,16 @@ object Season {
     fun openingStocks(holds: Map<String, Hold>): Map<String, CityStock> {
         return holds.mapValues { (_, hold) ->
             if (hold.forceId == null) CityStock()
-            else CityStock(gold = 1500, food = 2500, soldiers = 800, morale = 70, farm = 1, market = 1, barracks = 1)
+            else CityStock(
+                gold = 1500,
+                food = 2500,
+                soldiers = 800,
+                morale = 70,
+                farm = 1,
+                market = 1,
+                barracks = 1,
+                population = 6000,
+            )
         }
     }
 
@@ -365,13 +375,10 @@ object Season {
         var goldGain = 0
         var foodGain = 0
         for ((id, stock) in state.stocks) {
-            val garrison = state.bands.filter { it.inside && it.siteId == id }.sumOf { it.soldiers }
-            val eat = (stock.soldiers + garrison) / 50
-            val foodIn = 300 * stock.farm
+            val grown = stock.population + 300 * stock.farm
+            val foodIn = grown / 4
             val goldIn = 150 * stock.market
-            val food = (stock.food + foodIn - eat).coerceAtLeast(0)
-            val mood = if (food == 0) (stock.morale - 10).coerceAtLeast(0) else stock.morale
-            stocks = stocks + (id to stock.copy(gold = stock.gold + goldIn, food = food, morale = mood))
+            stocks = stocks + (id to stock.copy(population = grown, gold = stock.gold + goldIn, food = stock.food + foodIn))
             if (state.holds[id]?.forceId == state.humanId) {
                 goldGain += goldIn
                 foodGain += foodIn
@@ -475,6 +482,7 @@ object Season {
         return JSONObject()
             .put("gold", stock.gold).put("food", stock.food).put("soldiers", stock.soldiers).put("morale", stock.morale)
             .put("farm", stock.farm).put("market", stock.market).put("barracks", stock.barracks).put("workshop", stock.workshop)
+            .put("population", stock.population)
             .put("spareWeapon", kitJson(stock.spareWeapon)).put("spareHorse", kitJson(stock.spareHorse)).put("spareRelic", kitJson(stock.spareRelic))
             .put("recruited", stock.recruited).put("drilled", stock.drilled).put("built", stock.built)
             .put("crafted", stock.crafted).put("shipping", stock.shipping)
@@ -484,6 +492,7 @@ object Season {
         return CityStock(
             gold = item.getInt("gold"), food = item.getInt("food"), soldiers = item.getInt("soldiers"), morale = item.getInt("morale"),
             farm = item.getInt("farm"), market = item.getInt("market"), barracks = item.getInt("barracks"), workshop = item.getInt("workshop"),
+            population = item.optInt("population"),
             spareWeapon = kitFrom(item.optJSONObject("spareWeapon")),
             spareHorse = kitFrom(item.optJSONObject("spareHorse")),
             spareRelic = kitFrom(item.optJSONObject("spareRelic")),
@@ -508,6 +517,7 @@ object Season {
             .put("leaderId", band.leaderId).put("deputyIds", JSONArray(band.deputyIds))
             .put("kind", band.kind.name).put("soldiers", band.soldiers).put("morale", band.morale).put("food", band.food)
             .put("siteId", band.siteId).put("inside", band.inside).put("moved", band.moved).put("acted", band.acted)
+            .put("supply", band.supply).put("dry", band.dry).put("starving", band.starving)
     }
 
     private fun bandFrom(item: JSONObject): Band {
@@ -527,6 +537,9 @@ object Season {
             inside = item.getBoolean("inside"),
             moved = item.optBoolean("moved"),
             acted = item.optBoolean("acted"),
+            supply = item.optBoolean("supply"),
+            dry = item.optInt("dry"),
+            starving = item.optBoolean("starving"),
         )
     }
 

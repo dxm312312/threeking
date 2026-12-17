@@ -8,6 +8,16 @@ import java.io.File
 
 class SeasonTest {
     @Test
+    fun farmsGrowPeopleAndTaxFillsTheGranary() {
+        val state = home(fighter("cao", "曹操"))
+        val next = Season.settle(state)
+        val stock = next.stocks.getValue("xuchang")
+        assertEquals(6300, stock.population)
+        assertEquals(2500 + 6300 / 4, stock.food)
+        assertTrue(next.log.any { "入粮" in it })
+    }
+
+    @Test
     fun oneOfficerDoesOneTaskPerSeason() {
         val cao = fighter("cao", "曹操", war = 20)
         var state = home(cao)

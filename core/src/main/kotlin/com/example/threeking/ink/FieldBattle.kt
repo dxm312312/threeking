@@ -71,6 +71,9 @@ data class Band(
     val inside: Boolean,
     val moved: Boolean = false,
     val acted: Boolean = false,
+    val supply: Boolean = false,
+    val dry: Int = 0,
+    val starving: Boolean = false,
 ) {
     fun members(): List<String> = listOfNotNull(leaderId) + deputyIds
 
@@ -103,8 +106,16 @@ interface Atlas {
 
 object FieldRules {
     const val TASK_XP = 10
+    const val SUPPLY_RANGE = 4
+    const val SUPPLY_GRACE = 3
 
     fun movePoints(kind: TroopKind): Int = if (kind == TroopKind.CAVALRY) 10 else 8
+
+    fun mealOf(band: Band): Int {
+        if (band.supply || band.soldiers <= 0) return 0
+        val horses = if (band.kind == TroopKind.CAVALRY) band.soldiers else 0
+        return band.soldiers + horses * 2
+    }
 
     fun commandOf(lead: Int): Int = lead.coerceAtLeast(0) * 100
 
@@ -196,7 +207,7 @@ object FieldRules {
 
     fun reachable(state: FieldState, band: Band, atlas: Atlas): Map<Hex, Int> {
         if (band.moved || band.acted || band.inside) return emptyMap()
-        val budget = movePoints(band.kind)
+        val budget = if (band.supply) 6 else movePoints(band.kind)
         val best = HashMap<Hex, Int>()
         val queue = ArrayDeque<Hex>()
         val start = Hex(band.q, band.r)
@@ -229,7 +240,7 @@ object FieldRules {
         val dest = Hex(q, r)
         if (dest !in reachable(state, band, atlas)) return state.say("走不到这一格。")
         val stepped = band.copy(q = q, r = r, moved = true)
-        val supplied = if (ownSite(state, band.forceId, dest, atlas)) stepped.copy(food = 12, morale = max(stepped.morale, 80)) else stepped
+        val supplied = if (!band.supply && ownSite(state, band.forceId, dest, atlas)) stepped.copy(morale = max(stepped.morale, 80)) else stepped
         val name = sideName(state, band)
         return state.put(supplied).say("${name}部沿格移动。")
     }
@@ -245,6 +256,7 @@ object FieldRules {
         byAi: Boolean = false,
     ): FieldState {
         val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
+        if (band.supply) return state.say("后勤不能交战。")
         if (!byAi && band.forceId != state.humanId) return state.say("只能指挥自己的部队。")
         if (band.acted) return state.say("这支部队本回合已经交过手。")
         if (band.inside) return state.say("城里的部队要先出征。")
@@ -254,6 +266,7 @@ object FieldRules {
 
         val fieldTarget = state.bands.find { !it.inside && it.q == q && it.r == r && it.forceId != band.forceId }
         if (fieldTarget != null) {
+            if (fieldTarget.supply) return smashSupply(state, band, fieldTarget, atlas)
             if (fieldTarget.members().isNotEmpty() && officerId !in fieldTarget.members()) return state.say("点名的人不在这支部队里。")
             return clash(state, band, fieldTarget, officerId, atlas, tactic, city = false)
         }
@@ -273,39 +286,68 @@ object FieldRules {
         val home = state.bands.find { it.inside && it.siteId == siteId && it.soldiers > 0 }
             ?: return state.say("城里没有部队。")
         if (home.forceId != state.humanId) return state.say("这不是自己的城。")
+        val stock = state.stocks[siteId]
+        if (stock == null || stock.food <= 0) return state.say("城里没有粮，不能出征。")
         val spot = atlas.neighbors(home.q, home.r).firstOrNull { next ->
             val terrain = atlas.terrain(next.q, next.r) ?: return@firstOrNull false
             stepCost(terrain, home.kind) != null && !blocked(state, home, next, atlas)
         } ?: return state.say("城外没有空格。")
         val name = sideName(state, home)
         val deputy = home.deputyIds.firstOrNull()
-        if (deputy == null || home.soldiers < 500) {
+        val marched = if (deputy == null || home.soldiers < 500) {
             val away = home.copy(
                 id = "f${state.rng}-${home.id}",
                 q = spot.q,
                 r = spot.r,
                 siteId = null,
                 inside = false,
+                food = 0,
                 moved = false,
                 acted = false,
             )
-            return state.copy(bands = state.bands.filter { it.id != home.id } + away, rng = state.rng + 1)
-                .say("${name}部出征，城内没有留兵。")
+            state.copy(bands = state.bands.filter { it.id != home.id } + away, rng = state.rng + 1) to away
+        } else {
+            val stay = home.soldiers * 4 / 10
+            val leave = home.soldiers - stay
+            val away = home.copy(
+                id = "f${state.rng}-${home.id}",
+                q = spot.q,
+                r = spot.r,
+                deputyIds = home.deputyIds.drop(1),
+                soldiers = leave,
+                food = 0,
+                siteId = null,
+                inside = false,
+            )
+            val guard = home.copy(leaderId = deputy, deputyIds = emptyList(), soldiers = stay, food = 0)
+            state.copy(bands = state.bands.filter { it.id != home.id } + guard + away, rng = state.rng + 1) to away
         }
-        val stay = home.soldiers * 4 / 10
-        val leave = home.soldiers - stay
-        val away = home.copy(
-            id = "f${state.rng}-${home.id}",
-            q = spot.q,
-            r = spot.r,
-            deputyIds = home.deputyIds.drop(1),
-            soldiers = leave,
-            siteId = null,
-            inside = false,
-        )
-        val guard = home.copy(leaderId = deputy, deputyIds = emptyList(), soldiers = stay)
-        return state.copy(bands = state.bands.filter { it.id != home.id } + guard + away, rng = state.rng + 1)
-            .say("${name}部出征，城内留下 $stay 兵。")
+        val (next, away) = marched
+        val load = stock.food.coerceAtMost(mealOf(away) * 4).coerceAtLeast(1)
+        val origin = Hex(home.q, home.r)
+        val cartHex = freeSupplyHex(next, origin, home.forceId, atlas, Hex(away.q, away.r)) ?: origin
+        val cart = supplyCart(next, home.forceId, cartHex, load)
+        val withCart = next.copy(bands = next.bands + cart)
+        val paid = withCart.copy(stocks = withCart.stocks + (siteId to stock.copy(food = stock.food - load)))
+        val stay = paid.bands.find { it.inside && it.siteId == siteId }?.soldiers ?: 0
+        val line = if (stay > 0) "${name}部出征，城内留下 $stay 兵，后勤装粮 $load。" else "${name}部出征，带着后勤，装粮 $load。"
+        return paid.say(line)
+    }
+
+    fun dispatchSupply(state: FieldState, siteId: String, atlas: Atlas): FieldState {
+        val hold = state.holds[siteId] ?: return state.say("先点一座自己的城。")
+        if (hold.forceId != state.humanId) return state.say("这不是自己的城。")
+        val stock = state.stocks[siteId] ?: return state.say("城里没有粮。")
+        if (stock.food <= 0) return state.say("城里没有粮。")
+        val origin = atlas.hexOf(siteId) ?: return state.say("这座城不在格子上。")
+        val spot = freeSupplyHex(state, origin, hold.forceId, atlas, null) ?: return state.say("城外没有空格。")
+        val load = stock.food.coerceAtMost(2000)
+        val cart = supplyCart(state, hold.forceId, spot, load)
+        return state.copy(
+            bands = state.bands + cart,
+            stocks = state.stocks + (siteId to stock.copy(food = stock.food - load)),
+            rng = state.rng + 1,
+        ).say("${hold.name}拨出后勤，装粮 $load。")
     }
 
     fun persuade(state: FieldState, fighterId: String, persuaderId: String? = null): FieldState {
@@ -711,21 +753,140 @@ object FieldRules {
 
     private fun feed(state: FieldState, atlas: Atlas): FieldState {
         var current = state
-        for (band in state.bands.filter { !it.inside }) {
+        for (band in state.bands.filter { !it.inside && !it.supply && it.soldiers > 0 }) {
+            current = provision(current, band.id, atlas)
+        }
+        return current
+    }
+
+    private fun provision(state: FieldState, id: String, atlas: Atlas): FieldState {
+        val band = state.bands.find { it.id == id } ?: return state
+        if (band.supply || band.inside || band.soldiers <= 0) return state
+        val carts = state.bands.filter { it.supply && it.forceId == band.forceId }
+        val near = carts.filter { hexDist(band.q, band.r, it.q, it.r) <= SUPPLY_RANGE }
+        val open = near.filter { pathOpen(state, band, it, atlas) }
+            .sortedBy { hexDist(band.q, band.r, it.q, it.r) }
+        if (near.isNotEmpty() && open.isEmpty()) return cutOff(state, band, true)
+        if (open.isNotEmpty()) {
+            val paid = drawRations(state, band, open)
+            return paid.edit(id) { it.copy(food = 0, dry = 0, starving = false) }
+        }
+        val dry = band.dry + 1
+        if (band.starving || dry > SUPPLY_GRACE) return cutOff(state, band.copy(dry = dry), false)
+        return state.edit(id) { it.copy(food = 0, dry = dry) }
+    }
+
+    private fun drawRations(state: FieldState, band: Band, carts: List<Band>): FieldState {
+        var need = mealOf(band)
+        var current = state
+        for (cart in carts) {
+            if (need <= 0) break
+            val have = current.bands.find { it.id == cart.id }?.food ?: 0
+            val take = have.coerceAtMost(need)
+            if (take <= 0) continue
+            current = current.edit(cart.id) { it.copy(food = it.food - take) }
+            need -= take
+        }
+        return current
+    }
+
+    private fun cutOff(state: FieldState, band: Band, blocked: Boolean): FieldState {
+        val now = state.bands.find { it.id == band.id } ?: return state
+        val name = sideName(state, now)
+        if (!now.starving) {
+            val mood = (now.morale - 40).coerceAtLeast(0)
+            val why = if (blocked) "被截断" else "断粮"
+            return state.edit(now.id) { it.copy(food = 0, dry = band.dry, starving = true, morale = mood) }
+                .say("${name}部$why，士气跌到 $mood。")
+        }
+        val left = now.soldiers / 2
+        if (left <= 0) {
+            return state.copy(bands = state.bands.filter { it.id != now.id }).say("${name}部溃逃，人散了。")
+        }
+        return state.edit(now.id) { it.copy(food = 0, dry = band.dry, starving = true, soldiers = left) }
+            .say("${name}部溃逃，剩 $left 兵。")
+    }
+
+    private fun smashSupply(state: FieldState, attacker: Band, cart: Band, atlas: Atlas): FieldState {
+        val hit = state.bands.filter { band ->
+            !band.supply && !band.inside && band.forceId == cart.forceId && band.soldiers > 0 &&
+                pathOpen(state, band, cart, atlas) && hexDist(band.q, band.r, cart.q, cart.r) <= SUPPLY_RANGE
+        }
+        var current = state.copy(bands = state.bands.filter { it.id != cart.id }).markActed(attacker.id)
+        current = current.say("后勤被击溃，车上的粮没了。")
+        for (band in hit) {
             val now = current.bands.find { it.id == band.id } ?: continue
-            if (ownSite(current, now.forceId, Hex(now.q, now.r), atlas)) {
-                current = current.edit(now.id) { it.copy(food = 12) }
-                continue
-            }
-            if (now.food > 0) {
-                current = current.edit(now.id) { it.copy(food = it.food - 1) }
+            val mood = now.morale / 2
+            val left = now.soldiers * 3 / 4
+            val lost = now.soldiers - left
+            val name = sideName(current, now)
+            current = if (left <= 0) {
+                current.copy(bands = current.bands.filter { it.id != now.id }).say("${name}部靠不上粮，人散了。")
             } else {
-                val left = now.soldiers * 9 / 10
-                current = current.edit(now.id) { it.copy(soldiers = left) }
-                if (left <= 0) current = imprison(current, current.bands.first { it.id == now.id }, now.forceId)
+                current.edit(now.id) { it.copy(morale = mood, soldiers = left) }
+                    .say("${name}部靠不上粮，士气砍半，溃兵 $lost。")
             }
         }
         return current
+    }
+
+    private fun pathOpen(state: FieldState, band: Band, cart: Band, atlas: Atlas): Boolean {
+        val start = Hex(band.q, band.r)
+        val goal = Hex(cart.q, cart.r)
+        if (hexDist(start.q, start.r, goal.q, goal.r) > SUPPLY_RANGE) return false
+        if (start == goal) return true
+        val seen = HashSet<Hex>()
+        val queue = ArrayDeque<Pair<Hex, Int>>()
+        queue.add(start to 0)
+        seen.add(start)
+        while (queue.isNotEmpty()) {
+            val (here, dist) = queue.removeFirst()
+            if (dist >= SUPPLY_RANGE) continue
+            for (next in atlas.neighbors(here.q, here.r)) {
+                if (next in seen) continue
+                if (next == goal) return true
+                if (enemyHolds(state, next, band.forceId, atlas)) continue
+                seen.add(next)
+                queue.add(next to dist + 1)
+            }
+        }
+        return false
+    }
+
+    private fun enemyHolds(state: FieldState, hex: Hex, forceId: String, atlas: Atlas): Boolean {
+        if (state.bands.any { !it.supply && it.soldiers > 0 && it.forceId != forceId && !it.inside && it.q == hex.q && it.r == hex.r }) {
+            return true
+        }
+        val site = atlas.siteAt(hex.q, hex.r) ?: return false
+        return state.bands.any { it.inside && it.siteId == site && it.forceId != forceId && it.soldiers > 0 }
+    }
+
+    private fun supplyCart(state: FieldState, forceId: String, hex: Hex, food: Int) = Band(
+        id = "s${state.rng}",
+        forceId = forceId,
+        q = hex.q,
+        r = hex.r,
+        leaderId = null,
+        deputyIds = emptyList(),
+        kind = TroopKind.SWORD,
+        soldiers = 0,
+        morale = 100,
+        food = food,
+        siteId = null,
+        inside = false,
+        supply = true,
+    )
+
+    private fun freeSupplyHex(state: FieldState, origin: Hex, forceId: String, atlas: Atlas, avoid: Hex?): Hex? {
+        val around = atlas.neighbors(origin.q, origin.r).filter { hex ->
+            hex != avoid && atlas.terrain(hex.q, hex.r) != null &&
+                stepCost(atlas.terrain(hex.q, hex.r) ?: return@filter false, TroopKind.SWORD) != null &&
+                state.bands.none { !it.inside && it.q == hex.q && it.r == hex.r } &&
+                !enemyHolds(state, hex, forceId, atlas)
+        }
+        if (around.isNotEmpty()) return around.first()
+        val homeClear = state.bands.none { !it.inside && it.q == origin.q && it.r == origin.r }
+        return if (homeClear && avoid != origin) origin else null
     }
 
     private fun ownSite(state: FieldState, forceId: String, hex: Hex, atlas: Atlas?): Boolean {
@@ -752,6 +913,7 @@ object FieldRules {
     }
 
     private fun sideName(state: FieldState, band: Band): String {
+        if (band.supply) return "后勤"
         val id = band.leaderId ?: return "守军"
         return state.fighters[id]?.name ?: "守军"
     }
