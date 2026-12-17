@@ -47,6 +47,24 @@ class HexAtlas(grid: HexGrid, sites: List<Site>) : Atlas {
     private fun key(q: Int, r: Int): Long = q.toLong() shl 32 or (r.toLong() and 0xffffffffL)
 }
 
+data class OpeningSeat(val forceId: String, val lordId: String, val siteId: String, val city: String)
+
+/** 建安五年开局能选的八方，以及主公当时所在的城。 */
+object Opening {
+    val seats: List<OpeningSeat> = listOf(
+        OpeningSeat("yuan", "yuan_shao", "ye", "邺"),
+        OpeningSeat("cao", "cao_cao", "xuchang", "许昌"),
+        OpeningSeat("liu", "liu_bei", "xiaopei", "小沛"),
+        OpeningSeat("biao", "liu_biao", "xiangyang", "襄阳"),
+        OpeningSeat("sun", "sun_quan", "wu", "吴郡"),
+        OpeningSeat("zhang", "liu_zhang", "chengdu", "成都"),
+        OpeningSeat("ma", "ma_teng", "tianshui", "天水"),
+        OpeningSeat("lu", "zhang_lu", "hanzhong", "汉中"),
+    )
+
+    fun seat(forceId: String): OpeningSeat? = seats.find { it.forceId == forceId }
+}
+
 object FieldPlay {
     const val GLYPHS =
         "点自己的部队，再点格子移动或点敌军交战。城内兵被清光才占城，城外接着打。" +
@@ -64,7 +82,8 @@ object FieldPlay {
             "运往没有相邻的己方城已经运过下一旬送到的运输送到入金入粮" +
             "先在名册里点一名自己的人先选城再点人城里也要有在野武将这一栏没有人" +
             "名册本势力这座城共人存档了读档回到没有存档" +
-            "忠诚动摇离开了可装备这三格已经旬结束没有存档读档回到第"
+            "忠诚动摇离开了可装备这三格已经旬结束没有存档读档回到第" +
+            "你是人在选一方势力选完会对准主公所在的城"
 
     fun open(sites: List<Site>, grid: HexGrid): Front {
         val officers = parseOfficers(readRepo("internal/officers/officers.json"))

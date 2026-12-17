@@ -1,5 +1,6 @@
 package com.example.threeking.ink
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,5 +39,26 @@ class MapDataTest {
         assertEquals("zhang", InkBake.realmOf(0.16f, 0.74f, sites))
         assertEquals("sun", InkBake.realmOf(0.74f, 0.62f, sites))
         assertEquals("biao", InkBake.realmOf(0.48f, 0.64f, sites))
+    }
+
+    @Test
+    fun openingSeatsAreTheLordsCities() {
+        val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
+        val byName = sites.associateBy { it.name }
+        val placed = HashMap<String, JSONObject>()
+        val officers = JSONObject(File("internal/officers/placement-200.json").readText(Charsets.UTF_8)).getJSONArray("officers")
+        for (i in 0 until officers.length()) {
+            val post = officers.getJSONObject(i)
+            placed[post.getString("id")] = post
+        }
+        assertEquals(8, Opening.seats.size)
+        for (seat in Opening.seats) {
+            val site = byName.getValue(seat.city)
+            assertEquals(seat.city, seat.siteId, site.id)
+            val post = placed.getValue(seat.lordId)
+            assertEquals("在职", post.getString("status"))
+            assertEquals(seat.forceId, post.getString("forceId"))
+            assertEquals(seat.city, post.getString("city"))
+        }
     }
 }

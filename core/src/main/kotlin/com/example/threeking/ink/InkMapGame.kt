@@ -78,6 +78,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var xunDir: String? = null
     private var xunDrawn = false
     private var running = true
+    private var awaitingForce = false
+    private var framed = false
+    private var pendingForce: String? = null
+    private val minZoom = 0.08f
+    private val maxZoom = 1.35f
+    private val cityZoom = 0.10f
 
     override fun create() {
         batch = SpriteBatch()
@@ -101,17 +107,26 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         } else {
             bakeAsync()
         }
+        awaitingForce = playBattle && battleDir == null && xunDir == null && shotDir == null
         Gdx.input.inputProcessor = Gestures()
         layoutButtons()
         Gdx.app.log("InkMap", "首帧可以画了")
     }
 
     override fun resize(width: Int, height: Int) {
+        val keepX = camera.position.x
+        val keepY = camera.position.y
+        val keepZoom = camera.zoom
         val worldH = 1.08f
         val worldW = worldH * width / height.toFloat()
         camera.setToOrtho(false, worldW, worldH)
-        camera.position.set(0.5f, 0.5f, 0f)
-        camera.zoom = 1f
+        if (framed) {
+            camera.position.set(keepX, keepY, 0f)
+            camera.zoom = keepZoom
+        } else {
+            camera.position.set(0.5f, 0.5f, 0f)
+            camera.zoom = 1f
+        }
         camera.update()
         hudCamera.setToOrtho(false, width.toFloat(), height.toFloat())
         hudCamera.update()
@@ -200,7 +215,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (campaign != null) return
         try {
             val front = FieldPlay.open(sites, grid)
-            campaign = front.state
+            val picked = pendingForce
+            campaign = if (picked == null) front.state else front.state.copy(humanId = picked)
             atlas = front.atlas
             loadBattleFont(front.state)
             Gdx.app.log("InkMap", "武将 ${front.state.fighters.size}，城内部队 ${front.state.bands.size}")
@@ -219,7 +235,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.end()
 
         shapes.projectionMatrix = camera.combined
-        if (playBattle && reach.isNotEmpty()) {
+        val inPlay = playBattle && !awaitingForce
+        if (inPlay && reach.isNotEmpty()) {
             shapes.begin(ShapeRenderer.ShapeType.Filled)
             shapes.color = Color(0.22f, 0.38f, 0.24f, 0.42f)
             for (hex in reach) {
@@ -251,7 +268,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 hex(cell.x, worldY(cell.y), grid.size * 0.98f)
             }
         }
-        if (playBattle && path.size >= 2) {
+        if (inPlay && path.size >= 2) {
             shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
             for (i in 0 until path.size - 1) {
                 val from = grid.at(path[i].q, path[i].r) ?: continue
@@ -260,7 +277,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
         }
         val ghostHex = ghost
-        if (playBattle && ghostHex != null) {
+        if (inPlay && ghostHex != null) {
             val cell = grid.at(ghostHex.q, ghostHex.r)
             if (cell != null) {
                 shapes.color = Color(0.45f, 0.16f, 0.12f, 0.9f)
@@ -280,8 +297,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val owner = campaign?.holds?.get(site.id)?.forceId ?: site.startForce
             drawMarker(p.x, p.y, site, owner)
         }
-        if (playBattle) drawBandMarks()
-        if (playBattle) drawBattlePanel() else if (hasPick) drawPanel()
+        if (inPlay) drawBandMarks()
+        if (inPlay) drawBattlePanel() else if (!awaitingForce && hasPick) drawPanel()
         for (button in buttons) {
             val active = buttonActive(button)
             shapes.color = if (active) Color(0.33f, 0.22f, 0.14f, 0.92f) else Color(0.96f, 0.93f, 0.86f, 0.88f)
@@ -291,26 +308,30 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.begin(ShapeRenderer.ShapeType.Line)
         shapes.color = Color(0.22f, 0.16f, 0.12f, 0.85f)
         for (button in buttons) shapes.rect(button.x, button.y, button.w, button.h)
-        if (playBattle) shapes.rect(16f, 36f, 560f, if (rosterOpen) 320f else 188f) else if (hasPick) shapes.rect(16f, 48f, 250f, 132f)
+        if (inPlay) shapes.rect(16f, 36f, 560f, if (rosterOpen) 320f else 188f) else if (!awaitingForce && hasPick) shapes.rect(16f, 48f, 250f, 132f)
         shapes.end()
 
         batch.projectionMatrix = hudCamera.combined
         batch.begin()
         drawLabels()
-        if (playBattle) drawBattleText() else if (hasPick) drawPanelText()
+        if (inPlay) drawBattleText() else if (!awaitingForce && hasPick) drawPanelText()
         font.color = Color(0.16f, 0.12f, 0.08f, 1f)
         titleFont.color = Color(0.16f, 0.12f, 0.08f, 1f)
         titleFont.draw(batch, "建安五年", 28f, sh - 28f)
-        font.draw(batch, "官渡", 36f, sh - 64f)
+        if (!awaitingForce) font.draw(batch, "官渡", 36f, sh - 64f)
         for (button in buttons) {
-            val face = if (playBattle) battleFont ?: font else font
+            val face = if (inPlay) battleFont ?: font else font
             face.color = if (buttonActive(button)) Color(0.97f, 0.94f, 0.88f, 1f) else Color(0.16f, 0.12f, 0.08f, 1f)
             layout.setText(face, button.label)
             face.draw(batch, button.label, button.x + (button.w - layout.width) / 2f, button.y + (button.h + layout.height) / 2f)
         }
-        val hintFace = if (playBattle) battleFont ?: font else font
+        val hintFace = if (inPlay) battleFont ?: font else font
         hintFace.color = Color(0.20f, 0.16f, 0.12f, 0.85f)
-        val hint = if (playBattle) "点部队，再点格子移动。点敌军是交战。城内兵清光才占城。" else "拖动平移    滚轮缩放    点格子看地形，点城关看名字"
+        val hint = when {
+            awaitingForce -> "选一方势力。选完会对准主公所在的城。"
+            inPlay -> "点部队，再点格子移动。点敌军是交战。城内兵清光才占城。"
+            else -> "拖动平移    滚轮缩放    点格子看地形，点城关看名字"
+        }
         layout.setText(hintFace, hint)
         hintFace.draw(batch, hint, (sw - layout.width) / 2f, 28f)
         batch.end()
@@ -775,6 +796,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 return
             }
         }
+        if (awaitingForce) return
         if (playBattle && battleOrder(screenX, screenY)) return
         cursor.set(screenX.toFloat(), screenY.toFloat(), 0f)
         camera.unproject(cursor)
@@ -806,8 +828,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             "seal" -> style = InkStyle.SEAL
             "hex" -> showHex = !showHex
             "reset" -> {
-                camera.position.set(0.5f, 0.5f, 0f)
-                camera.zoom = 1f
+                val site = pendingForce?.let { Opening.seat(it) }?.let { byId[it.siteId] }
+                if (site != null) lookAt(site)
+                else {
+                    camera.position.set(0.5f, 0.5f, 0f)
+                    camera.zoom = 1f
+                }
                 selectedSite = null
                 hasPick = false
             }
@@ -815,8 +841,32 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             "train", "govern", "explore", "envoy",
             "recruit", "drill", "build", "craft", "haul",
             "save", "load", "roster", "next", "search", "employ", "equip",
-            -> if (playBattle) pressBattle(id)
+            -> if (playBattle && !awaitingForce) pressBattle(id)
+            else -> if (id.startsWith("force-")) chooseForce(id.removePrefix("force-"))
         }
+    }
+
+    private fun chooseForce(forceId: String) {
+        val seat = Opening.seat(forceId) ?: return
+        val site = byId[seat.siteId] ?: return
+        pendingForce = forceId
+        awaitingForce = false
+        framed = true
+        campaign?.let { state ->
+            campaign = state.copy(humanId = forceId, log = (listOf("你是${Names.forceOf(forceId)}，人在${seat.city}。") + state.log).takeLast(18))
+        }
+        selectedSite = site
+        hasPick = true
+        lookAt(site)
+        layoutButtons()
+        Gdx.app.log("InkMap", "对准 ${site.name}")
+    }
+
+    private fun lookAt(site: Site) {
+        camera.position.set(site.x, worldY(site.y), 0f)
+        camera.zoom = cityZoom
+        clampCamera()
+        camera.update()
     }
 
     private fun buttonActive(button: HudButton): Boolean = when (button.id) {
@@ -829,6 +879,26 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun layoutButtons() {
         buttons.clear()
+        if (awaitingForce) {
+            val columns = 4
+            val w = 148f
+            val h = 52f
+            val gap = 16f
+            val rows = (Opening.seats.size + columns - 1) / columns
+            val totalW = columns * w + (columns - 1) * gap
+            val totalH = rows * h + (rows - 1) * gap
+            val left = (Gdx.graphics.width - totalW) / 2f
+            val bottom = (Gdx.graphics.height - totalH) / 2f
+            Opening.seats.forEachIndexed { index, seat ->
+                val col = index % columns
+                val row = index / columns
+                val x = left + col * (w + gap)
+                val y = bottom + (rows - 1 - row) * (h + gap)
+                buttons += HudButton("force-${seat.forceId}", Names.forceOf(seat.forceId), x, y, w, h)
+            }
+            buttons.reverse()
+            return
+        }
         val items = listOf("ink" to "纯墨", "wash" to "淡彩", "seal" to "焦墨", "hex" to "格线", "reset" to "复位")
         val sh = Gdx.graphics.height.toFloat()
         var x = Gdx.graphics.width - 16f
@@ -879,7 +949,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun loadFont() {
         val generator = FreeTypeFontGenerator(Gdx.files.internal("fonts/LXGWWenKai-Subset.ttf"))
-        val characters = Gdx.files.internal("fonts/charset.txt").readString("UTF-8")
+        val characters = Gdx.files.internal("fonts/charset.txt").readString("UTF-8") + "选一方势力选完会对准主公所在的城你是人在"
         font = generator.generateFont(fontParam(characters, 22))
         titleFont = generator.generateFont(fontParam(characters, 34))
         generator.dispose()
@@ -979,12 +1049,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (Gdx.input.isTouched(0) && Gdx.input.isTouched(1) && pinchStart > 1f) {
                 val dist = pointerDistance()
                 if (dist > 1f) {
-                    camera.zoom = (pinchZoom * pinchStart / dist).coerceIn(0.28f, 1.35f)
+                    if (!awaitingForce) camera.zoom = (pinchZoom * pinchStart / dist).coerceIn(minZoom, maxZoom)
                     clampCamera()
                 }
                 return true
             }
-            if (pointer == 0 && dragging) {
+            if (!awaitingForce && pointer == 0 && dragging) {
                 pan(screenX - pointerX, screenY - pointerY)
                 pointerX = screenX
                 pointerY = screenY
@@ -994,14 +1064,16 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
             if (pointer == 0 && hypot((screenX - downX).toFloat(), (screenY - downY).toFloat()) < 10f) onTap(screenX, screenY)
+            if (awaitingForce) return true
             dragging = false
             return true
         }
 
         override fun scrolled(amountX: Float, amountY: Float): Boolean {
+            if (awaitingForce) return true
             val beforeX = cursorX()
             val beforeY = cursorY()
-            camera.zoom = (camera.zoom * (1f + amountY * 0.12f)).coerceIn(0.28f, 1.35f)
+            camera.zoom = (camera.zoom * (1f + amountY * 0.12f)).coerceIn(minZoom, maxZoom)
             camera.update()
             val afterX = cursorX()
             val afterY = cursorY()
