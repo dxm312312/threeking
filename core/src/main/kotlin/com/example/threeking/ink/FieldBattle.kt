@@ -111,6 +111,29 @@ object FieldRules {
 
     fun movePoints(kind: TroopKind): Int = if (kind == TroopKind.CAVALRY) 10 else 8
 
+    /** 单挑不加成。作战部队两支邻格敌军 ×1.5，三支及以上 ×2。后勤有一支邻格敌军就是 ×2。 */
+    fun scaleReceived(loss: Int, supply: Boolean, enemies: Int): Int = when {
+        supply -> if (enemies >= 1) loss * 2 else loss
+        enemies >= 3 -> loss * 2
+        enemies == 2 -> loss * 3 / 2
+        else -> loss
+    }
+
+    fun surroundCount(state: FieldState, band: Band): Int {
+        return state.bands.count { other ->
+            other.id != band.id && other.forceId != band.forceId && (other.soldiers > 0 || other.supply) &&
+                hexDist(band.q, band.r, other.q, other.r) == 1
+        }
+    }
+
+    /** 有将领的部队周围 4 格。后勤不产生范围，重叠只算在里面或不在。 */
+    fun inInfluence(state: FieldState, mover: Band, hex: Hex): Boolean {
+        return state.bands.any { other ->
+            other.forceId != mover.forceId && !other.supply && other.leaderId != null && other.soldiers > 0 &&
+                hexDist(other.q, other.r, hex.q, hex.r) <= 4
+        }
+    }
+
     fun mealOf(band: Band): Int {
         if (band.supply || band.soldiers <= 0) return 0
         val horses = if (band.kind == TroopKind.CAVALRY) band.soldiers else 0
@@ -220,7 +243,8 @@ object FieldRules {
             for (next in atlas.neighbors(here.q, here.r)) {
                 val terrain = atlas.terrain(next.q, next.r) ?: continue
                 val cost = stepCost(terrain, band.kind) ?: continue
-                val total = spent + cost
+                val cross = if (inInfluence(state, band, here) != inInfluence(state, band, next)) 1 else 0
+                val total = spent + cost + cross
                 if (total > budget) continue
                 if (blocked(state, band, next, atlas)) continue
                 val known = best[next]
@@ -405,22 +429,20 @@ object FieldRules {
         val atkLeader = band.leaderId?.let { state.fighters[it] }
         val terrain = atlas.terrain(foe.q, foe.r) ?: Terrain.PLAIN
         val dist = hexDist(band.q, band.r, foe.q, foe.r)
-        val pincer = state.bands.count { other ->
-            other.id != band.id && !other.inside && other.forceId == band.forceId &&
-                hexDist(other.q, other.r, foe.q, foe.r) == 1
-        } >= 1
         val defLeaderLead = foe.leaderId?.let { state.fighters[it]?.lead } ?: 0
-        val (defLoss, atkLoss) = blow(
-            band, foe, atkLeader, named, terrain, dist, pincer, tactic,
+        val (rawDef, rawAtk) = blow(
+            band, foe, atkLeader, named, terrain, dist, tactic,
             atkLeader?.lead ?: 0, defLeaderLead,
             combatKit(atkLeader), combatKit(named),
         )
+        val defLoss = scaleReceived(rawDef, foe.supply, surroundCount(state, foe)).coerceAtMost(foe.soldiers)
+        val atkLoss = scaleReceived(rawAtk, band.supply, surroundCount(state, band)).coerceAtMost(band.soldiers / 2)
         var current = state.markActed(band.id)
         if (tactic == Tactic.CHARGE) current = current.edit(band.id) { it.copy(morale = it.morale - 20) }
         val atkName = sideName(current, band)
         val lines = ArrayList<String>()
         if (named != null) lines += "点名${named.name}，减兵 $defLoss。" else lines += "减兵 $defLoss。"
-        if (pincer) lines += "两面夹击。"
+        if (surroundCount(state, foe) >= 2) lines += "被围。"
         if (tactic == Tactic.CHARGE) lines += "冲锋。"
         current = current.edit(foe.id) { it.copy(soldiers = (it.soldiers - defLoss).coerceAtLeast(0), morale = (it.morale - 8).coerceAtLeast(0)) }
         current = current.edit(band.id) { it.copy(soldiers = (it.soldiers - atkLoss).coerceAtLeast(0)) }
@@ -468,12 +490,13 @@ object FieldRules {
                 atkLeader,
                 atlas.terrain(atkNow.q, atkNow.r) ?: Terrain.PLAIN,
                 1,
-                false,
                 Tactic.NORMAL,
                 foeLead,
                 atkLead,
             )
-            val counter = (back.first * 5 / 10).coerceAtLeast(10).coerceAtMost((atkNow.soldiers / 3).coerceAtLeast(1))
+            val counter = scaleReceived(back.first * 5 / 10, false, surroundCount(current, atkNow))
+                .coerceAtLeast(10)
+                .coerceAtMost((atkNow.soldiers / 3).coerceAtLeast(1))
             current = current.edit(atkNow.id) { it.copy(soldiers = (it.soldiers - counter).coerceAtLeast(1)) }
             lines += "${sideName(current, foeStill)}反击，减兵 $counter。"
         }
@@ -647,7 +670,6 @@ object FieldRules {
         named: Fighter?,
         terrain: Terrain,
         dist: Int,
-        pincer: Boolean,
         tactic: Tactic,
         atkCommandLead: Int,
         defCommandLead: Int,
@@ -662,7 +684,6 @@ object FieldRules {
         if (atk.kind == TroopKind.CAVALRY && (terrain == Terrain.FOREST || terrain == Terrain.HILL)) atkPower = atkPower * 85 / 100
         defPower = defPower * terrainMod(terrain) / 100
         if (tactic == Tactic.CHARGE) atkPower = atkPower * 15 / 10
-        if (pincer) atkPower = atkPower * 12 / 10
         atkPower = atkPower * commandFactor(atk.soldiers, atkCommandLead) / 100
         defPower = defPower * commandFactor(def.soldiers, defCommandLead) / 100
         atkPower = atkPower * (100 + atkKit.attack) / 100

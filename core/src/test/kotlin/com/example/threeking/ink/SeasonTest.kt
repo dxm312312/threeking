@@ -111,8 +111,8 @@ class SeasonTest {
         val armed = plain.copy(weapon = Kit(attack = 8), relic = Kit(defense = 6))
         assertEquals(8, FieldRules.combatKit(armed).attack)
         assertEquals(6, FieldRules.combatKit(armed).defense)
-        val bare = FieldRules.blow(band("a", "cao", 0, 0, TroopKind.SPEAR, 2000, "cao"), band("b", "yuan", 1, 0, TroopKind.SPEAR, 2000, "yan"), plain, plain, Terrain.PLAIN, 1, false, Tactic.NORMAL, 70, 70)
-        val hit = FieldRules.blow(band("a", "cao", 0, 0, TroopKind.SPEAR, 2000, "cao"), band("b", "yuan", 1, 0, TroopKind.SPEAR, 2000, "yan"), saint, plain, Terrain.PLAIN, 1, false, Tactic.NORMAL, 70, 70, FieldRules.combatKit(saint), Kit())
+        val bare = FieldRules.blow(band("a", "cao", 0, 0, TroopKind.SPEAR, 2000, "cao"), band("b", "yuan", 1, 0, TroopKind.SPEAR, 2000, "yan"), plain, plain, Terrain.PLAIN, 1, Tactic.NORMAL, 70, 70)
+        val hit = FieldRules.blow(band("a", "cao", 0, 0, TroopKind.SPEAR, 2000, "cao"), band("b", "yuan", 1, 0, TroopKind.SPEAR, 2000, "yan"), saint, plain, Terrain.PLAIN, 1, Tactic.NORMAL, 70, 70, FieldRules.combatKit(saint), Kit())
         assertTrue("${hit.first} vs ${bare.first}", hit.first > bare.first)
         assertNull(plain.trait)
     }

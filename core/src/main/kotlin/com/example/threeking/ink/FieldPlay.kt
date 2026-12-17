@@ -84,7 +84,7 @@ object FieldPlay {
             "名册本势力这座城共人存档了读档回到没有存档" +
             "忠诚动摇离开了可装备这三格已经旬结束没有存档读档回到第" +
             "你是人在选一方势力选完会对准主公所在的城" +
-            "后勤拨粮装粮断粮被截断士气跌到溃逃剩靠不上砍半溃兵车上的粮没了不能交战城里没有粮带着补给充足离在城里拨出"
+            "后勤拨粮装粮断粮被截断士气跌到溃逃剩靠不上砍半溃兵车上的粮没了不能交战城里没有粮带着补给充足离在城里拨出被围"
 
     fun open(sites: List<Site>, grid: HexGrid): Front {
         val officers = parseOfficers(readRepo("internal/officers/officers.json"))

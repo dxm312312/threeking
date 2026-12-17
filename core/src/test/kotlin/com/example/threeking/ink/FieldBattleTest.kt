@@ -42,6 +42,99 @@ class FieldBattleTest {
     }
 
     @Test
+    fun surroundedBandsTakeMoreDamageAndADuelDoesNot() {
+        assertEquals(80, FieldRules.scaleReceived(80, false, 1))
+        assertEquals(120, FieldRules.scaleReceived(80, false, 2))
+        assertEquals(160, FieldRules.scaleReceived(80, false, 3))
+        assertEquals(80, FieldRules.scaleReceived(80, true, 0))
+        assertEquals(160, FieldRules.scaleReceived(80, true, 1))
+
+        val cells = mapOf(
+            Hex(0, 0) to Terrain.PLAIN,
+            Hex(1, 0) to Terrain.PLAIN,
+            Hex(2, 0) to Terrain.PLAIN,
+            Hex(3, 0) to Terrain.PLAIN,
+            Hex(1, 1) to Terrain.PLAIN,
+        )
+        val atlas = FlatAtlas(cells)
+        val foe = band("foe", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 8000, leader = "yan")
+        val self = band("self", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val people = arrayOf(fighter("yan", "颜良", war = 70), fighter("cao", "曹操", war = 70), fighter("xia", "夏侯惇", war = 70))
+        val lone = FieldRules.strike(arena(listOf(self, foe), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
+        val loneLeft = lone.bands.first { it.id == "foe" }.soldiers
+        val loss = 8000 - loneLeft
+        assertTrue(loss > 40)
+        assertTrue(lone.log.none { "被围" in it })
+        assertEquals(1, lone.bands.first { it.id == "foe" }.q)
+
+        val flank = band("flank", "cao", 2, 0, TroopKind.SPEAR, soldiers = 500, leader = "xia")
+        val two = FieldRules.strike(arena(listOf(self, foe, flank), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
+        assertEquals(8000 - loss * 3 / 2, two.bands.first { it.id == "foe" }.soldiers)
+        assertEquals(lone.bands.first { it.id == "self" }.soldiers, two.bands.first { it.id == "self" }.soldiers)
+        assertTrue(two.log.any { "被围" in it })
+        assertEquals(1, two.bands.first { it.id == "foe" }.q)
+
+        val third = band("third", "cao", 1, 1, TroopKind.SPEAR, soldiers = 500, leader = "xia")
+        val three = FieldRules.strike(arena(listOf(self, foe, flank, third), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
+        assertEquals(8000 - loss * 2, three.bands.first { it.id == "foe" }.soldiers)
+        assertEquals(1, three.bands.first { it.id == "foe" }.q)
+
+        val far = band("far", "yuan", 2, 0, TroopKind.SPEAR, soldiers = 8000, leader = "yan")
+        val bow = band("bow", "cao", 0, 0, TroopKind.BOW, soldiers = 1000, leader = "cao")
+        val shot = FieldRules.strike(arena(listOf(bow, far), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
+        val shotLeft = shot.bands.first { it.id == "far" }.soldiers
+        assertTrue(shotLeft < 8000)
+        assertTrue(shot.log.none { "被围" in it })
+        val beside = band("beside", "cao", 1, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia")
+        val stillOne = FieldRules.strike(arena(listOf(bow, far, beside), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
+        assertEquals(shotLeft, stillOne.bands.first { it.id == "far" }.soldiers)
+        assertTrue(stillOne.log.none { "被围" in it })
+        val other = band("other", "cao", 3, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia")
+        val bowFlank = FieldRules.strike(arena(listOf(bow, far, beside, other), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
+        assertEquals(8000 - (8000 - shotLeft) * 3 / 2, bowFlank.bands.first { it.id == "far" }.soldiers)
+        assertTrue(bowFlank.log.any { "被围" in it })
+    }
+
+    @Test
+    fun enteringOrLeavingALeadersReachCostsOneExtraStep() {
+        val cells = HashMap((0..12).associate { Hex(it, 0) to Terrain.ROAD })
+        val atlas = FlatAtlas(cells)
+        val mover = band("m", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val open = FieldRules.reachable(arena(listOf(mover)), mover, atlas)
+        assertEquals(6, open[Hex(6, 0)])
+
+        val lord = band("e", "yuan", 10, 0, TroopKind.SPEAR, soldiers = 1000, leader = "yan")
+        val zoned = FieldRules.reachable(arena(listOf(mover, lord)), mover, atlas)
+        assertEquals(4, zoned[Hex(4, 0)])
+        assertEquals(5, zoned[Hex(5, 0)])
+        assertEquals(7, zoned[Hex(6, 0)])
+        assertEquals(8, zoned[Hex(7, 0)])
+
+        cells[Hex(10, 1)] = Terrain.ROAD
+        val second = band("e2", "yuan", 10, 1, TroopKind.SPEAR, soldiers = 1000, leader = "wen")
+        val overlapped = FieldRules.reachable(arena(listOf(mover, lord, second)), mover, FlatAtlas(cells))
+        assertEquals(7, overlapped[Hex(6, 0)])
+
+        val friend = band("f", "cao", 10, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        assertEquals(6, FieldRules.reachable(arena(listOf(mover, friend)), mover, atlas)[Hex(6, 0)])
+
+        val cart = lord.copy(id = "cart", soldiers = 0, food = 100, leaderId = null, supply = true)
+        assertEquals(6, FieldRules.reachable(arena(listOf(mover, cart)), mover, atlas)[Hex(6, 0)])
+        val mob = lord.copy(id = "mob", leaderId = null)
+        assertEquals(6, FieldRules.reachable(arena(listOf(mover, mob)), mover, atlas)[Hex(6, 0)])
+
+        val wagon = mover.copy(id = "wagon", soldiers = 0, food = 40, leaderId = null, supply = true)
+        val cartReach = FieldRules.reachable(arena(listOf(wagon, lord)), wagon, atlas)
+        assertEquals(5, cartReach[Hex(5, 0)])
+        assertFalse(Hex(6, 0) in cartReach)
+
+        val inside = mover.copy(q = 8)
+        val leaving = FieldRules.reachable(arena(listOf(inside, lord)), inside, atlas)
+        assertEquals(4, leaving[Hex(5, 0)])
+        assertEquals(3, FieldRules.reachable(arena(listOf(inside)), inside, atlas)[Hex(5, 0)])
+    }
+
+    @Test
     fun namedStrikeCutsSoldiersAndCanKillOrSpare() {
         var died = false
         var spared = false
@@ -286,11 +379,11 @@ class FieldBattleTest {
         val yan = fighter("yan", "颜良", war = 80).copy(lead = 50)
         val fat = band("fat", "cao", 0, 0, TroopKind.SPEAR, soldiers = 10000, leader = "cao")
         val foe = band("foe", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 5000, leader = "yan")
-        val (penalized, _) = FieldRules.blow(fat, foe, cao, yan, Terrain.PLAIN, 1, false, Tactic.NORMAL, 50, 50)
-        val (full, _) = FieldRules.blow(fat, foe, cao, yan, Terrain.PLAIN, 1, false, Tactic.NORMAL, 100, 50)
+        val (penalized, _) = FieldRules.blow(fat, foe, cao, yan, Terrain.PLAIN, 1, Tactic.NORMAL, 50, 50)
+        val (full, _) = FieldRules.blow(fat, foe, cao, yan, Terrain.PLAIN, 1, Tactic.NORMAL, 100, 50)
         assertTrue("$penalized vs $full", penalized < full)
-        val (worse, _) = FieldRules.blow(foe, fat, yan, cao, Terrain.PLAIN, 1, false, Tactic.NORMAL, 50, 50)
-        val (better, _) = FieldRules.blow(foe, fat, yan, cao, Terrain.PLAIN, 1, false, Tactic.NORMAL, 50, 100)
+        val (worse, _) = FieldRules.blow(foe, fat, yan, cao, Terrain.PLAIN, 1, Tactic.NORMAL, 50, 50)
+        val (better, _) = FieldRules.blow(foe, fat, yan, cao, Terrain.PLAIN, 1, Tactic.NORMAL, 50, 100)
         assertTrue(worse > better)
         val heavy = FieldState(listOf(fat), emptyMap(), mapOf("cao" to cao), emptyList(), "cao", 1)
         assertEquals(50, FieldRules.effectiveMorale(heavy, fat.copy(morale = 100)))
