@@ -130,7 +130,8 @@ object CityWorks {
 
     /**
      * 城画出四面外墙，边朝向和 sideOf 一致：0 东、1 南、2 西、3 北。
-     * 关只有一道墙，横在占地中间，挡住长边的来路。港没有墙。
+     * 关只有一道墙。edge 4 是南北向的墙，挡住东西向的路；edge 5 是东西向的墙，挡住南北向的路。
+     * 港没有墙。
      */
     fun faces(cells: Collection<Hex>, walls: Int): List<WallFace> {
         if (walls <= 0 || cells.isEmpty()) return emptyList()
@@ -155,6 +156,10 @@ object CityWorks {
         }
         return out
     }
+
+    /** 关隘的墙横在主路上。路偏东西，墙就南北向；路偏南北，墙就东西向。 */
+    fun passEdge(roadDx: Float, roadDy: Float): Int =
+        if (kotlin.math.abs(roadDx) >= kotlin.math.abs(roadDy)) 4 else 5
 
     /** 墙还在：守军打出的伤害 ×1.5，攻城部队受到的伤害再减半。 */
     fun covered(loss: Int, standing: Boolean): Int = if (standing) loss * 3 / 2 / 2 else loss

@@ -172,6 +172,8 @@ class FieldBattleTest {
         assertEquals(0, passWall.single().q)
         val northSouth = CityWorks.hexes(SiteKind.PASS, 3, Hex(0, 0)) { q, _ -> q == 0 }
         assertEquals(5, CityWorks.faces(northSouth, 1).single().edge)
+        assertEquals(4, CityWorks.passEdge(1f, 0.2f))
+        assertEquals(5, CityWorks.passEdge(0.1f, 1f))
         assertTrue(CityWorks.faces(pass, 0).isEmpty())
         assertEquals(0, CityWorks.sideOf(Hex(0, 0), Hex(1, 0)))
         assertEquals(2, CityWorks.sideOf(Hex(0, 0), Hex(-1, 0)))

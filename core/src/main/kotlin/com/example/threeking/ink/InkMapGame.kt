@@ -38,6 +38,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var font: BitmapFont
     private lateinit var titleFont: BitmapFont
     private val textures = HashMap<InkStyle, Texture>()
+    private lateinit var wallTexture: Texture
 
     private var style = InkStyle.WASH
     private var showHex = true
@@ -86,6 +87,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     override fun create() {
         batch = SpriteBatch()
         shapes = ShapeRenderer()
+        wallTexture = Texture(Gdx.files.internal("map/wall.png"))
+        wallTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
         shotDir = shotDirectory(args)
         sites = SiteIO.parse(Gdx.files.internal("map/sites.json").readString("UTF-8"))
         byId = sites.associateBy { it.id }
@@ -162,6 +165,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.dispose()
         titleFont.dispose()
         textures.values.forEach { it.dispose() }
+        wallTexture.dispose()
     }
 
     private fun bakeSync() {
@@ -314,9 +318,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
         }
         shapes.end()
-        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        batch.projectionMatrix = camera.combined
+        batch.begin()
         paintWalls()
-        shapes.end()
+        batch.end()
 
         val sw = Gdx.graphics.width.toFloat()
         val sh = Gdx.graphics.height.toFloat()
@@ -391,7 +396,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun paintWalls() {
         val ground = atlas ?: return
         val half = grid.size * 0.5f
-        val thick = grid.size * 0.22f
+        val thick = grid.size * 0.30f
         for (site in sites) {
             val count = CityWorks.wallCount(site.kind)
             if (count == 0) continue
@@ -399,32 +404,82 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val stock = campaign?.stocks?.get(site.id)
             val max = (stock?.wallMax ?: CityWorks.wallMax(site.kind, site.tier)).coerceAtLeast(1)
             val hp = stock?.walls ?: List(count) { max }
+            val road = if (count == 1) roadDelta(site) else 0f to 0f
             for (face in CityWorks.faces(cells, count)) {
                 val cell = grid.at(face.q, face.r) ?: continue
+                val edge = if (count == 1) CityWorks.passEdge(road.first, road.second) else face.edge
                 val value = hp.getOrElse(face.side) { max }
                 val standing = value > 0
-                shapes.color = if (standing) {
+                batch.color = if (standing) {
                     val wear = 1f - value.toFloat() / max
-                    Color(0.34f + 0.28f * wear, 0.31f - 0.06f * wear, 0.26f - 0.06f * wear, 1f)
+                    Color(1f, 1f - 0.38f * wear, 1f - 0.48f * wear, 1f)
                 } else {
-                    Color(0.62f, 0.28f, 0.22f, 0.55f)
+                    Color(1f, 0.35f, 0.30f, 0.55f)
                 }
-                wallRect(cell.x, cell.y, half, if (standing) thick else thick * 0.28f, face.edge)
+                stampWall(cell.x, worldY(cell.y), half, if (standing) thick else thick * 0.28f, edge)
             }
         }
+        batch.color = Color.WHITE
     }
 
-    private fun wallRect(cx: Float, cy: Float, half: Float, thick: Float, edge: Int) {
-        val wy = worldY(cy)
-        val span = half * 2f
-        when (edge) {
-            0 -> shapes.rect(cx + half - thick, wy - half, thick, span)
-            1 -> shapes.rect(cx - half, wy - half, span, thick)
-            2 -> shapes.rect(cx - half, wy - half, thick, span)
-            3 -> shapes.rect(cx - half, wy + half - thick, span, thick)
-            4 -> shapes.rect(cx - thick / 2f, wy - half, thick, span)
-            else -> shapes.rect(cx - half, wy - thick / 2f, span, thick)
+    private fun roadDelta(site: Site): Pair<Float, Float> {
+        val others = site.links.mapNotNull { byId[it] }
+        if (others.isEmpty()) return 1f to 0f
+        if (others.size == 1) return (others[0].x - site.x) to (others[0].y - site.y)
+        var bestA = others[0]
+        var bestB = others[1]
+        var best = -1f
+        for (i in others.indices) {
+            for (j in i + 1 until others.size) {
+                val dx = others[j].x - others[i].x
+                val dy = others[j].y - others[i].y
+                val span = dx * dx + dy * dy
+                if (span > best) {
+                    best = span
+                    bestA = others[i]
+                    bestB = others[j]
+                }
+            }
         }
+        return (bestB.x - bestA.x) to (bestB.y - bestA.y)
+    }
+
+    private fun stampWall(cx: Float, cy: Float, half: Float, thick: Float, edge: Int) {
+        val span = half * 2f
+        val rotation = when (edge) {
+            0, 4 -> -90f
+            1 -> 180f
+            2 -> 90f
+            else -> 0f
+        }
+        val centerX = when (edge) {
+            0 -> cx + half - thick / 2f
+            2 -> cx - half + thick / 2f
+            else -> cx
+        }
+        val centerY = when (edge) {
+            1 -> cy - half + thick / 2f
+            3 -> cy + half - thick / 2f
+            else -> cy
+        }
+        batch.draw(
+            wallTexture,
+            centerX - span / 2f,
+            centerY - thick / 2f,
+            span / 2f,
+            thick / 2f,
+            span,
+            thick,
+            1f,
+            1f,
+            rotation,
+            0,
+            0,
+            wallTexture.width,
+            wallTexture.height,
+            false,
+            false,
+        )
     }
 
     private fun drawWallLabels() {
