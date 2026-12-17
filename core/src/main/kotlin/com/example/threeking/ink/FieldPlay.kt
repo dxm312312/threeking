@@ -56,7 +56,14 @@ object FieldPlay {
             "劝降他不从归入不能没有这个人回合结束仗还在沿格移动" +
             "枪兵戟兵弩兵骑兵剑兵兵气粮结束冲锋夹击" +
             "曹操部沿六角格移动点名颜良城外交战平原守军被清光占城之后还没有选中部队" +
-            "统率武力智力政治魅力经验升到逃兵哗变阵亡败退人还在"
+            "统率武力智力政治魅力经验升到逃兵哗变阵亡败退人还在" +
+            "训练内政探索外交征兵练兵设施工坊运输存档读档名册下一位搜索登用装备" +
+            "这旬已经有事只能安排自己的人这项已经到顶经验加十金钱粮草不够兵营还没建" +
+            "征过兵练过兵士气升到已经建过已经建到顶农田市场造成三格都满了已经造过" +
+            "运往没有相邻的己方城已经运过下一旬送到的运输送到入金入粮" +
+            "先在名册里点一名自己的人先选城再点人城里也要有在野武将这一栏没有人" +
+            "名册本势力这座城共人存档了读档回到没有存档" +
+            "忠诚动摇离开了可装备这三格已经旬结束没有存档读档回到第"
 
     fun open(sites: List<Site>, grid: HexGrid): Front {
         val officers = parseOfficers(readRepo("internal/officers/officers.json"))
@@ -113,6 +120,7 @@ object FieldPlay {
             log = listOf("点自己的部队，再点格子移动或点敌军交战。城内兵被清光才占城，城外接着打。"),
             humanId = "cao",
             rng = 1,
+            stocks = Season.openingStocks(holds),
         )
     }
 
@@ -335,6 +343,9 @@ object FieldPlay {
                 born = item.optInt("born", 0),
                 died = item.optInt("died", 300),
                 alive = true,
+                bio = item.optString("bio"),
+                trait = if (item.isNull("trait")) null else item.optString("trait").ifEmpty { null },
+                loyaltyScore = Season.loyaltyScoreOf(item.optString("loyaltyType", "稳健")),
             )
         }
         return list

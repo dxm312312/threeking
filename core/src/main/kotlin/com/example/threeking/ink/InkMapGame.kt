@@ -71,6 +71,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var ghost: Hex? = null
     private var caption = ""
     private var reel: List<Frame> = emptyList()
+    private var rosterFilter = 0
+    private var rosterId: String? = null
+    private var rosterOpen = false
+    private var facilityPick = 0
+    private var xunDir: String? = null
+    private var xunDrawn = false
 
     override fun create() {
         batch = SpriteBatch()
@@ -88,8 +94,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.app.log("InkMap", "三张底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
         Gdx.input.inputProcessor = Gestures()
         battleDir = battleShotDirectory(args)
-        if (battleDir != null) shotDir = null
-        playBattle = battleDir != null || shotDir == null
+        xunDir = xunDirectory(args)
+        if (battleDir != null || xunDir != null) shotDir = null
+        playBattle = battleDir != null || xunDir != null || shotDir == null
         if (playBattle) {
             val front = FieldPlay.open(sites, grid)
             campaign = front.state
@@ -113,6 +120,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     override fun render() {
+        if (xunDir != null) {
+            renderXun()
+            return
+        }
         if (battleDir != null) {
             renderBattleFrame()
             return
@@ -221,7 +232,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.begin(ShapeRenderer.ShapeType.Line)
         shapes.color = Color(0.22f, 0.16f, 0.12f, 0.85f)
         for (button in buttons) shapes.rect(button.x, button.y, button.w, button.h)
-        if (playBattle) shapes.rect(16f, 36f, 520f, 188f) else if (hasPick) shapes.rect(16f, 48f, 250f, 132f)
+        if (playBattle) shapes.rect(16f, 36f, 560f, if (rosterOpen) 320f else 188f) else if (hasPick) shapes.rect(16f, 48f, 250f, 132f)
         shapes.end()
 
         batch.projectionMatrix = hudCamera.combined
@@ -328,7 +339,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun drawBattlePanel() {
         shapes.color = Color(0.97f, 0.94f, 0.88f, 0.92f)
-        shapes.rect(16f, 36f, 520f, 188f)
+        shapes.rect(16f, 36f, 560f, if (rosterOpen) 320f else 188f)
         if (caption.isEmpty()) return
         val face = battleFont ?: return
         layout.setText(face, caption)
@@ -409,7 +420,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val charset = Gdx.files.internal("fonts/charset.txt").readString("UTF-8")
         for (ch in charset) if (!ch.isISOControl()) seen.add(ch)
         for (ch in FieldPlay.GLYPHS) seen.add(ch)
-        for (fighter in state.fighters.values) for (ch in fighter.name) seen.add(ch)
+        for (fighter in state.fighters.values) {
+            for (ch in fighter.name) seen.add(ch)
+            for (ch in fighter.bio) seen.add(ch)
+        }
         for (hold in state.holds.values) for (ch in hold.name) seen.add(ch)
         battleFont = generator.generateFont(fontParam(String(seen.toCharArray()), 22))
         generator.dispose()
@@ -479,6 +493,110 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun attackRange(band: Band): Int = if (band.kind == TroopKind.BOW) 2 else 1
 
+    private fun renderXun() {
+        if (!xunDrawn) {
+            val state = campaign
+            val map = atlas
+            if (state != null && map != null) campaign = Season.rehearse(state, sites, map)
+            xunDrawn = true
+        }
+        draw()
+        saveShot("xun.png", xunDir)
+        Gdx.app.exit()
+    }
+
+    private fun focusOfficer(): String? {
+        rosterId?.let { return it }
+        val state = campaign ?: return null
+        val band = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId }
+        return band?.leaderId
+    }
+
+    private fun pressSeason(id: String) {
+        val state = campaign ?: return
+        val site = selectedSite?.id ?: state.holds.values.firstOrNull { it.forceId == state.humanId }?.siteId
+        campaign = when (id) {
+            "train" -> assign(state, Practice.WAR)
+            "govern" -> assign(state, Practice.POLITICS)
+            "explore" -> assign(state, Practice.INTELLECT)
+            "envoy" -> assign(state, Practice.CHARM)
+            "recruit" -> cityAct(state, site) { Season.recruit(state, it) }
+            "drill" -> cityAct(state, site) { Season.drill(state, it) }
+            "build" -> cityAct(state, site) {
+                val kind = Facility.entries[facilityPick % Facility.entries.size]
+                facilityPick++
+                Season.build(state, it, kind)
+            }
+            "craft" -> cityAct(state, site) { Season.craft(state, it) }
+            "haul" -> cityAct(state, site) { Season.transport(state, it, Season.linksOf(sites)) }
+            "equip" -> {
+                val who = focusOfficer()
+                if (site == null || who == null) state.copy(log = (state.log + "先选城，再在名册里点人。").takeLast(18))
+                else Season.equip(state, site, who)
+            }
+            "search" -> Season.search(state)
+            "employ" -> {
+                val who = focusOfficer()
+                val wild = Season.roster(state, RosterFilter.WILD, null).firstOrNull { it.city != null && state.holds[it.city]?.forceId == state.humanId }
+                if (who == null || wild == null) state.copy(log = (state.log + "先点一名自己的人，城里也要有在野武将。").takeLast(18))
+                else Season.employ(state, wild.id, who)
+            }
+            "save" -> {
+                Season.save(state)
+                state.copy(log = (state.log + "第 ${state.season} 旬存档了。").takeLast(18))
+            }
+            "load" -> {
+                try {
+                    val loaded = Season.load()
+                    loaded.copy(log = (loaded.log + "读档回到第 ${loaded.season} 旬。").takeLast(18))
+                } catch (_: Exception) {
+                    state.copy(log = (state.log + "没有存档。").takeLast(18))
+                }
+            }
+            "roster" -> openRoster(state)
+            "next" -> pageRoster(state)
+            else -> state
+        }
+    }
+
+    private fun assign(state: FieldState, practice: Practice): FieldState {
+        val who = focusOfficer() ?: return state.copy(log = (state.log + "先在名册里点一名自己的人。").takeLast(18))
+        return Season.assign(state, who, practice)
+    }
+
+    private fun cityAct(state: FieldState, site: String?, action: (String) -> FieldState): FieldState {
+        if (site == null) return state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+        return action(site)
+    }
+
+    private fun openRoster(state: FieldState): FieldState {
+        rosterOpen = true
+        rosterFilter = (rosterFilter + 1) % RosterFilter.entries.size
+        val list = Season.roster(state, RosterFilter.entries[rosterFilter], selectedSite?.id)
+        rosterId = list.firstOrNull()?.id ?: rosterId
+        val title = when (RosterFilter.entries[rosterFilter]) {
+            RosterFilter.FORCE -> "本势力"
+            RosterFilter.CITY -> "这座城"
+            RosterFilter.WILD -> "在野"
+        }
+        return showCard(state, "名册：$title，共 ${list.size} 人。")
+    }
+
+    private fun pageRoster(state: FieldState): FieldState {
+        rosterOpen = true
+        val list = Season.roster(state, RosterFilter.entries[rosterFilter], selectedSite?.id)
+        if (list.isEmpty()) return state.copy(log = (state.log + "这一栏没有人。").takeLast(18))
+        val index = list.indexOfFirst { it.id == rosterId }
+        rosterId = list[(index + 1).mod(list.size)].id
+        return showCard(state, "名册 ${index + 2}/${list.size}。")
+    }
+
+    private fun showCard(state: FieldState, head: String): FieldState {
+        val fighter = rosterId?.let { state.fighters[it] }
+        val lines = listOf(head) + (fighter?.let { Season.card(it) } ?: emptyList())
+        return lines.fold(state) { acc, line -> acc.copy(log = (acc.log + line).takeLast(18)) }
+    }
+
     private fun pressBattle(id: String) {
         val state = campaign ?: return
         val map = atlas ?: return
@@ -495,10 +613,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "sway" -> {
                 val captive = state.fighters.values.firstOrNull { it.alive && it.captiveOf == state.humanId }
+                val who = focusOfficer()
                 campaign = if (captive == null) state.copy(log = (state.log + "不能劝降。").takeLast(18))
-                else FieldRules.persuade(state, captive.id)
+                else FieldRules.persuade(state, captive.id, who)
             }
             "turn" -> campaign = FieldRules.endTurn(state, map)
+            else -> pressSeason(id)
         }
         refreshReach()
     }
@@ -632,7 +752,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 selectedSite = null
                 hasPick = false
             }
-            "march", "name", "charge", "sway", "turn" -> if (playBattle) pressBattle(id)
+            "march", "name", "charge", "sway", "turn",
+            "train", "govern", "explore", "envoy",
+            "recruit", "drill", "build", "craft", "haul",
+            "save", "load", "roster", "next", "search", "employ", "equip",
+            -> if (playBattle) pressBattle(id)
         }
     }
 
@@ -656,11 +780,20 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             x -= 8f
         }
         if (playBattle) {
-            val actions = listOf("march" to "出征", "name" to "点名", "charge" to "冲锋", "sway" to "劝降", "turn" to "结束")
-            var ax = 16f
-            for ((id, label) in actions) {
-                buttons += HudButton(id, label, ax, sh - 96f, 78f, 36f)
-                ax += 86f
+            val rows = listOf(
+                listOf("march" to "出征", "name" to "点名", "charge" to "冲锋", "sway" to "劝降", "turn" to "结束"),
+                listOf("train" to "训练", "govern" to "内政", "explore" to "探索", "envoy" to "外交"),
+                listOf("recruit" to "征兵", "drill" to "练兵", "build" to "设施", "craft" to "工坊", "haul" to "运输"),
+                listOf("save" to "存档", "load" to "读档", "roster" to "名册", "next" to "下一位", "search" to "搜索", "employ" to "登用", "equip" to "装备"),
+            )
+            rows.forEachIndexed { row, actions ->
+                var ax = 16f
+                val y = sh - 96f - row * 44f
+                for ((id, label) in actions) {
+                    val w = if (label.length > 2) 86f else 78f
+                    buttons += HudButton(id, label, ax, y, w, 36f)
+                    ax += w + 8f
+                }
             }
         }
         buttons.reverse()
@@ -880,6 +1013,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         fun battleShotDirectory(args: Array<String>): String? {
             val index = args.indexOf("--battle-shots")
+            if (index < 0 || index + 1 >= args.size) return null
+            return args[index + 1]
+        }
+
+        fun xunDirectory(args: Array<String>): String? {
+            val index = args.indexOf("--xun")
             if (index < 0 || index + 1 >= args.size) return null
             return args[index + 1]
         }

@@ -45,6 +45,13 @@ data class Fighter(
     val intellectXp: Int = 0,
     val politicsXp: Int = 0,
     val charmXp: Int = 0,
+    val bio: String = "",
+    val trait: String? = null,
+    val loyaltyScore: Int = 60,
+    val acted: Boolean = false,
+    val weapon: Kit = Kit(),
+    val horse: Kit = Kit(),
+    val relic: Kit = Kit(),
 )
 
 enum class Practice { LEAD, WAR, INTELLECT, POLITICS, CHARM }
@@ -82,6 +89,9 @@ data class FieldState(
     val log: List<String>,
     val humanId: String,
     val rng: Int,
+    val season: Int = 1,
+    val stocks: Map<String, CityStock> = emptyMap(),
+    val shipments: List<Shipment> = emptyList(),
 )
 
 interface Atlas {
@@ -106,8 +116,22 @@ object FieldRules {
     }
 
     fun effectiveMorale(state: FieldState, band: Band): Int {
-        val lead = band.leaderId?.let { state.fighters[it]?.lead } ?: 0
-        return band.morale * commandFactor(band.soldiers, lead) / 100
+        val leader = band.leaderId?.let { state.fighters[it] }
+        val lead = leader?.lead ?: 0
+        val base = band.morale * commandFactor(band.soldiers, lead) / 100
+        return (base + combatKit(leader).morale).coerceIn(0, 130)
+    }
+
+    fun combatKit(fighter: Fighter?): Kit {
+        if (fighter == null) return Kit()
+        return traitKit(fighter.trait) + fighter.weapon + fighter.horse + fighter.relic
+    }
+
+    fun traitKit(trait: String?): Kit = when (trait) {
+        null, "" -> Kit()
+        "tie_bi", "chi_zhong", "yin_ren", "gua_gu" -> Kit(defense = 10)
+        "ji_cheng", "yin_ping", "yi_bing", "qing_mei", "she_jian", "nei_zheng", "mu_bing", "cai_hua", "an_min", "zhi_yi" -> Kit(morale = 10)
+        else -> Kit(attack = 10)
     }
 
     fun grantTask(state: FieldState, fighterId: String, practice: Practice): FieldState {
@@ -284,27 +308,31 @@ object FieldRules {
             .say("${name}部出征，城内留下 $stay 兵。")
     }
 
-    fun persuade(state: FieldState, fighterId: String): FieldState {
+    fun persuade(state: FieldState, fighterId: String, persuaderId: String? = null): FieldState {
         val fighter = state.fighters[fighterId] ?: return state.say("没有这个人。")
         if (!fighter.alive || fighter.captiveOf != state.humanId) return state.say("不能劝降。")
-        val penalty = when (fighter.loyalty) {
-            "义重" -> 40
-            "忠直" -> 30
-            "反复" -> -30
-            "野心" -> -10
-            else -> 0
-        }
-        val chance = (fighter.charm * 100) / (fighter.charm + 130 + penalty).coerceAtLeast(1)
+        if (fighter.city != null && state.holds[fighter.city]?.forceId != state.humanId) return state.say("俘虏不在己方城里。")
+        val persuader = persuaderId?.let { state.fighters[it] }
+        if (persuaderId != null && (persuader == null || persuader.forceId != state.humanId)) return state.say("只能安排自己的人。")
+        if (persuader?.acted == true) return state.say("${persuader.name}这旬已经有事。")
+        val charm = persuader?.charm ?: fighter.charm
+        val penalty = Season.loyaltyPenalty(fighter.loyalty)
+        val chance = charm * 100 / (charm + 130 + penalty).coerceAtLeast(1)
         val (rolled, roll) = state.roll(100)
-        if (roll >= chance) return rolled.say("劝降${fighter.name}，他不从。")
-        val home = rolled.holds.values.firstOrNull { it.forceId == rolled.humanId }?.siteId
-        val joined = fighter.copy(captiveOf = null, forceId = rolled.humanId, city = home)
-        val lord = Names.forceOf(rolled.humanId)
-        return rolled.copy(fighters = rolled.fighters + (fighter.id to joined)).say("劝降${fighter.name}，他归入$lord。")
+        val marked = if (persuader == null) rolled else rolled.copy(
+            fighters = rolled.fighters + (persuader.id to persuader.copy(acted = true)),
+        )
+        if (roll >= chance) return marked.say("劝降${fighter.name}，他不从。")
+        val home = fighter.city ?: marked.holds.values.firstOrNull { it.forceId == marked.humanId }?.siteId
+        val joined = fighter.copy(captiveOf = null, forceId = marked.humanId, city = home, loyaltyScore = fighter.loyaltyScore.coerceAtLeast(50))
+        val lord = Names.forceOf(marked.humanId)
+        return marked.copy(fighters = marked.fighters + (fighter.id to joined)).say("劝降${fighter.name}，他归入$lord。")
     }
 
     fun endTurn(state: FieldState, atlas: Atlas): FieldState {
-        var current = moraleTrouble(state)
+        val finished = state.season
+        var current = Season.settle(state)
+        current = moraleTrouble(current)
         current = feed(current, atlas)
         current = current.copy(bands = current.bands.map { it.copy(moved = false, acted = false) })
         for (id in current.bands.filter { !it.inside && it.forceId != current.humanId }.map { it.id }) {
@@ -313,7 +341,7 @@ object FieldRules {
         for (id in current.bands.filter { it.inside && it.forceId != current.humanId }.map { it.id }) {
             current = guardStrike(current, id, atlas)
         }
-        return current.say("回合结束。城外的仗还在。")
+        return current.say("第 $finished 旬结束。城外的仗还在。")
     }
 
     fun hexDist(aq: Int, ar: Int, bq: Int, br: Int): Int {
@@ -343,6 +371,7 @@ object FieldRules {
         val (defLoss, atkLoss) = blow(
             band, foe, atkLeader, named, terrain, dist, pincer, tactic,
             atkLeader?.lead ?: 0, defLeaderLead,
+            combatKit(atkLeader), combatKit(named),
         )
         var current = state.markActed(band.id)
         if (tactic == Tactic.CHARGE) current = current.edit(band.id) { it.copy(morale = it.morale - 20) }
@@ -484,7 +513,13 @@ object FieldRules {
 
     private fun rewardLead(state: FieldState, ids: List<String>): FieldState {
         var current = state
-        for (id in ids) current = grantTask(current, id, Practice.LEAD)
+        for (id in ids) {
+            val fighter = current.fighters[id] ?: continue
+            if (fighter.acted || !fighter.alive || fighter.captiveOf != null) continue
+            current = grantTask(current, id, Practice.LEAD)
+            val grown = current.fighters[id] ?: continue
+            current = current.copy(fighters = current.fighters + (id to grown.copy(acted = true)))
+        }
         return current
     }
 
@@ -574,6 +609,8 @@ object FieldRules {
         tactic: Tactic,
         atkCommandLead: Int,
         defCommandLead: Int,
+        atkKit: Kit = Kit(),
+        defKit: Kit = Kit(),
     ): Pair<Int, Int> {
         val atkApt = aptitude(atkLeader, atk.kind).toLong()
         val defApt = aptitude(named, def.kind).toLong()
@@ -586,6 +623,8 @@ object FieldRules {
         if (pincer) atkPower = atkPower * 12 / 10
         atkPower = atkPower * commandFactor(atk.soldiers, atkCommandLead) / 100
         defPower = defPower * commandFactor(def.soldiers, defCommandLead) / 100
+        atkPower = atkPower * (100 + atkKit.attack) / 100
+        defPower = defPower * (100 + defKit.defense) / 100
         val total = (atkPower + defPower).coerceAtLeast(1)
         var defLoss = (def.soldiers.toLong() * atkPower / total * 42 / 100).toInt()
         var atkLoss = (atk.soldiers.toLong() * defPower / total * 24 / 100).toInt()
@@ -723,9 +762,9 @@ object FieldRules {
 
     private fun FieldState.markActed(id: String) = edit(id) { it.copy(acted = true, moved = true) }
 
-    private fun FieldState.say(line: String) = copy(log = (log + line).takeLast(18))
+    internal fun FieldState.say(line: String) = copy(log = (log + line).takeLast(18))
 
-    private fun FieldState.roll(mod: Int): Pair<FieldState, Int> {
+    internal fun FieldState.roll(mod: Int): Pair<FieldState, Int> {
         var x = rng
         x = x xor (x shl 13)
         x = x xor (x ushr 17)

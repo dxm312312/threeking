@@ -5,6 +5,8 @@
 /build
 app/build/
 /out/
+saves/
+assets/saves/
 core/build/
 desktop/build/
 app/src/main/jniLibs/
