@@ -21,6 +21,7 @@ class HexAtlas(grid: HexGrid, sites: List<Site>) : Atlas {
     private val neighbors = HashMap<Long, List<Hex>>()
     private val siteByHex = HashMap<Long, String>()
     private val hexBySite = HashMap<String, Hex>()
+    private val footBySite = HashMap<String, List<Hex>>()
 
     init {
         for (cell in grid.cells) {
@@ -31,8 +32,27 @@ class HexAtlas(grid: HexGrid, sites: List<Site>) : Atlas {
         for (site in sites) {
             val cell = grid.atWorld(site.x, site.y) ?: continue
             val hex = Hex(cell.q, cell.r)
-            siteByHex[key(hex.q, hex.r)] = site.id
+            val id = key(hex.q, hex.r)
+            if (siteByHex.containsKey(id)) continue
+            siteByHex[id] = site.id
             hexBySite[site.id] = hex
+        }
+        for (site in sites) {
+            val center = hexBySite[site.id] ?: continue
+            val owned = CityWorks.hexes(site.kind, site.tier, center) { q, r ->
+                val id = key(q, r)
+                val holder = siteByHex[id]
+                terrain.containsKey(id) && (holder == null || holder == site.id)
+            }
+            val kept = ArrayList<Hex>()
+            for (hex in owned) {
+                val id = key(hex.q, hex.r)
+                val holder = siteByHex[id]
+                if (holder != null && holder != site.id) continue
+                siteByHex[id] = site.id
+                kept += hex
+            }
+            footBySite[site.id] = kept
         }
     }
 
@@ -43,6 +63,8 @@ class HexAtlas(grid: HexGrid, sites: List<Site>) : Atlas {
     override fun siteAt(q: Int, r: Int): String? = siteByHex[key(q, r)]
 
     override fun hexOf(siteId: String): Hex? = hexBySite[siteId]
+
+    override fun footprint(siteId: String): List<Hex> = footBySite[siteId] ?: listOfNotNull(hexBySite[siteId])
 
     private fun key(q: Int, r: Int): Long = q.toLong() shl 32 or (r.toLong() and 0xffffffffL)
 }
@@ -84,7 +106,8 @@ object FieldPlay {
             "名册本势力这座城共人存档了读档回到没有存档" +
             "忠诚动摇离开了可装备这三格已经旬结束没有存档读档回到第" +
             "你是人在选一方势力选完会对准主公所在的城" +
-            "后勤拨粮装粮断粮被截断士气跌到溃逃剩靠不上砍半溃兵车上的粮没了不能交战城里没有粮带着补给充足离在城里拨出被围"
+            "后勤拨粮装粮断粮被截断士气跌到溃逃剩靠不上砍半溃兵车上的粮没了不能交战城里没有粮带着补给充足离在城里拨出被围" +
+            "城墙耐久修理东南西北破了守城物资准备守备现在有已经满了不能各修关墙还在别的格子上从用了"
 
     fun open(sites: List<Site>, grid: HexGrid): Front {
         val officers = parseOfficers(readRepo("internal/officers/officers.json"))
@@ -141,7 +164,7 @@ object FieldPlay {
             log = listOf("点自己的部队，再点格子移动或点敌军交战。城内兵被清光才占城，城外接着打。"),
             humanId = "cao",
             rng = 1,
-            stocks = Season.openingStocks(holds),
+            stocks = Season.openingStocks(holds, sites),
         )
     }
 

@@ -140,6 +140,33 @@ class SeasonTest {
         assertTrue("$strongYes vs $weakYes", strongYes > weakYes)
     }
 
+    @Test
+    fun wallsRepairTenAndSiegeStoresDoNotComeBack() {
+        val holds = mapOf("ping" to Hold("ping", "平原", "cao"))
+        val stock = CityStock(
+            gold = 1500,
+            food = 2500,
+            wallMax = 100,
+            walls = listOf(90, 100, 0, 50),
+            siegeMax = 3,
+        )
+        var state = FieldState(emptyList(), holds, emptyMap(), emptyList(), "cao", 1, stocks = mapOf("ping" to stock))
+        state = Season.prepareSiege(state, "ping")
+        assertEquals(1300, state.stocks.getValue("ping").gold)
+        assertEquals(2300, state.stocks.getValue("ping").food)
+        assertEquals(1, state.stocks.getValue("ping").siege)
+        assertTrue(Season.prepareSiege(state, "ping").log.any { "已经准备过" in it })
+        val full = state.copy(stocks = mapOf("ping" to state.stocks.getValue("ping").copy(siege = 3, stocked = false)))
+        assertTrue(Season.prepareSiege(full, "ping").log.any { "已经满了" in it })
+        val settled = Season.settle(state)
+        val next = settled.stocks.getValue("ping")
+        assertEquals(listOf(100, 100, 10, 60), next.walls)
+        assertEquals(1, next.siege)
+        assertTrue(settled.log.any { "各修 10" in it })
+        val port = state.copy(stocks = mapOf("ping" to stock.copy(siegeMax = 0)))
+        assertTrue(Season.prepareSiege(port, "ping").log.any { "不能准备" in it })
+    }
+
     private fun home(vararg people: Fighter): FieldState {
         val fighters = people.associate { it.id to it.copy(forceId = "cao", city = "xuchang") }
         val holds = mapOf(

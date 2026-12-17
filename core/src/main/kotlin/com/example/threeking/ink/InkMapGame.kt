@@ -261,10 +261,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             for (cell in grid.cells) hex(cell.x, worldY(cell.y), grid.size * 0.98f)
         }
         val picked = selectedSite
-        if (picked != null) {
-            val cell = grid.atWorld(picked.x, picked.y)
-            if (cell != null) {
-                shapes.color = Color(0.55f, 0.12f, 0.08f, 0.9f)
+        val ground = atlas
+        if (picked != null && ground != null) {
+            shapes.color = Color(0.55f, 0.12f, 0.08f, 0.9f)
+            for (spot in ground.footprint(picked.id)) {
+                val cell = grid.at(spot.q, spot.r) ?: continue
                 hex(cell.x, worldY(cell.y), grid.size * 0.98f)
             }
         }
@@ -445,7 +446,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (site == null) "还没有选中部队" else {
                 val stock = state.stocks[site.id]
                 val grain = if (stock == null) "" else "  人 ${stock.population}  粮 ${stock.food}"
-                "${site.name}  ${Names.forceOf(owner)}$grain"
+                val walls = if (stock == null || stock.walls.isEmpty()) "" else {
+                    val text = stock.walls.mapIndexed { index, hp ->
+                        "${CityWorks.wallName(stock.walls.size, index)}$hp"
+                    }.joinToString(" ")
+                    "  $text  守城 ${stock.siege}"
+                }
+                "${site.name}  ${Names.forceOf(owner)}$grain$walls"
             }
         } else {
             if (band.supply) {
@@ -562,7 +569,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (hold?.forceId != null && hold.forceId != selected.forceId &&
             FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)
         ) {
-            val garrison = state.bands.find { it.inside && it.siteId == siteId }
+            val garrison = state.bands.find {
+                it.inside && it.siteId == siteId && it.q == cell.q && it.r == cell.r && it.soldiers > 0
+            }
             attack(selected, cell.q, cell.r, garrison?.members().orEmpty())
             return true
         }
@@ -627,6 +636,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "craft" -> cityAct(state, site) { Season.craft(state, it) }
             "haul" -> cityAct(state, site) { Season.transport(state, it, Season.linksOf(sites)) }
+            "stock" -> cityAct(state, site) { Season.prepareSiege(state, it) }
             "equip" -> {
                 val who = focusOfficer()
                 if (site == null || who == null) state.copy(log = (state.log + "先选城，再在名册里点人。").takeLast(18))
@@ -709,6 +719,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
                 else FieldRules.dispatchSupply(state, site.id, map)
             }
+            "drop" -> {
+                val site = selectedSite
+                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+                else FieldRules.dropSiege(state, site.id, map)
+            }
             "name" -> cycleName()
             "charge" -> {
                 nextTactic = Tactic.CHARGE
@@ -728,17 +743,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun cycleName() {
         val state = campaign ?: return
-        val map = atlas ?: return
         val band = state.bands.find { it.id == selectedBandId } ?: return
         val members = ArrayList<String>()
         for (other in state.bands) {
             if (other.forceId == band.forceId || other.soldiers <= 0) continue
-            val dist = if (other.inside) {
-                val hex = other.siteId?.let { map.hexOf(it) } ?: continue
-                FieldRules.hexDist(band.q, band.r, hex.q, hex.r)
-            } else {
-                FieldRules.hexDist(band.q, band.r, other.q, other.r)
-            }
+            val dist = FieldRules.hexDist(band.q, band.r, other.q, other.r)
             if (dist <= attackRange(band)) members += other.members()
         }
         if (members.isEmpty()) return
@@ -862,7 +871,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "march", "name", "charge", "sway", "turn",
             "train", "govern", "explore", "envoy",
-            "recruit", "drill", "build", "craft", "haul", "wagon",
+            "recruit", "drill", "build", "craft", "haul", "wagon", "stock", "drop",
             "save", "load", "roster", "next", "search", "employ", "equip",
             -> if (playBattle && !awaitingForce) pressBattle(id)
             else -> if (id.startsWith("force-")) chooseForce(id.removePrefix("force-"))
@@ -935,7 +944,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val rows = listOf(
                 listOf("march" to "出征", "name" to "点名", "charge" to "冲锋", "sway" to "劝降", "turn" to "结束"),
                 listOf("train" to "训练", "govern" to "内政", "explore" to "探索", "envoy" to "外交"),
-                listOf("recruit" to "征兵", "drill" to "练兵", "build" to "设施", "craft" to "工坊", "haul" to "运输", "wagon" to "拨粮"),
+                listOf("recruit" to "征兵", "drill" to "练兵", "build" to "设施", "craft" to "工坊", "haul" to "运输", "wagon" to "拨粮", "stock" to "守备", "drop" to "守城"),
                 listOf("save" to "存档", "load" to "读档", "roster" to "名册", "next" to "下一位", "search" to "搜索", "employ" to "登用", "equip" to "装备"),
             )
             rows.forEachIndexed { row, actions ->

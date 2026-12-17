@@ -22,6 +22,11 @@ data class CityStock(
     val spareHorse: Kit? = null,
     val spareRelic: Kit? = null,
     val population: Int = 0,
+    val wallMax: Int = 0,
+    val walls: List<Int> = emptyList(),
+    val siege: Int = 0,
+    val siegeMax: Int = 0,
+    val stocked: Boolean = false,
     val recruited: Boolean = false,
     val drilled: Boolean = false,
     val built: Boolean = false,
@@ -35,6 +40,98 @@ enum class Facility { FARM, MARKET, BARRACKS, WORKSHOP }
 
 enum class RosterFilter { FORCE, CITY, WILD }
 
+/** 城占地、四面城墙、守城物资。小城和普通城仍是中心一格。 */
+object CityWorks {
+    const val WALL_HIT = 10
+    const val REPAIR = 10
+    const val PREP_GOLD = 200
+    const val PREP_FOOD = 200
+
+    val NEIGHBORS = listOf(1 to 0, 1 to -1, 0 to -1, -1 to 0, -1 to 1, 0 to 1)
+    private val AXES = listOf((1 to 0) to (-1 to 0), (1 to -1) to (-1 to 1), (0 to -1) to (0 to 1))
+    private val NAMES = listOf("东墙", "南墙", "西墙", "北墙")
+
+    fun span(kind: SiteKind, tier: Int): Int = when (kind) {
+        SiteKind.CITY -> if (tier <= 1) 7 else 1
+        SiteKind.PASS, SiteKind.PORT -> 3
+    }
+
+    fun wallCount(kind: SiteKind): Int = when (kind) {
+        SiteKind.CITY -> 4
+        SiteKind.PASS -> 1
+        SiteKind.PORT -> 0
+    }
+
+    fun wallMax(kind: SiteKind, tier: Int): Int = when (kind) {
+        SiteKind.PASS -> 80
+        SiteKind.PORT -> 0
+        SiteKind.CITY -> when {
+            tier <= 1 -> 160
+            tier == 2 -> 100
+            else -> 60
+        }
+    }
+
+    fun siegeMax(kind: SiteKind, tier: Int): Int = when (kind) {
+        SiteKind.PORT -> 0
+        SiteKind.PASS -> 2
+        SiteKind.CITY -> when {
+            tier <= 1 -> 4
+            tier == 2 -> 3
+            else -> 2
+        }
+    }
+
+    fun hexes(kind: SiteKind, tier: Int, center: Hex, open: (Int, Int) -> Boolean): List<Hex> {
+        val out = ArrayList<Hex>()
+        out += center
+        val want = span(kind, tier)
+        if (want <= 1) return out
+        if (want >= 7) {
+            for ((dq, dr) in NEIGHBORS) {
+                val q = center.q + dq
+                val r = center.r + dr
+                if (open(q, r)) out += Hex(q, r)
+            }
+            return out
+        }
+        for ((a, b) in AXES) {
+            val aq = center.q + a.first
+            val ar = center.r + a.second
+            val bq = center.q + b.first
+            val br = center.r + b.second
+            if (open(aq, ar) && open(bq, br)) return listOf(center, Hex(aq, ar), Hex(bq, br))
+        }
+        for ((dq, dr) in NEIGHBORS) {
+            if (out.size >= 3) break
+            val q = center.q + dq
+            val r = center.r + dr
+            if (open(q, r)) out += Hex(q, r)
+        }
+        return out
+    }
+
+    /** 尖顶格按东南西北四面。关隘只有一面，不走这里。 */
+    fun sideOf(center: Hex, from: Hex): Int {
+        val dq = (from.q - center.q).toDouble()
+        val dr = (from.r - center.r).toDouble()
+        val x = dq + dr / 2.0
+        val y = dr * 0.8660254037844386
+        val deg = Math.toDegrees(kotlin.math.atan2(y, x))
+        return when {
+            deg >= -45.0 && deg < 45.0 -> 0
+            deg >= 45.0 && deg < 135.0 -> 1
+            deg >= -135.0 && deg < -45.0 -> 3
+            else -> 2
+        }
+    }
+
+    fun wallName(count: Int, side: Int): String = if (count == 1) "关墙" else NAMES[side]
+
+    /** 墙还在：守军打出的伤害 ×1.5，攻城部队受到的伤害再减半。 */
+    fun covered(loss: Int, standing: Boolean): Int = if (standing) loss * 3 / 2 / 2 else loss
+}
+
 /**
  * 一旬是一回合。武将一旬只做一件事，城池在同一旬结算。
  */
@@ -47,9 +144,10 @@ object Season {
     const val SEND_FOOD = 400
     const val SEND_SOLDIERS = 100
 
-    fun openingStocks(holds: Map<String, Hold>): Map<String, CityStock> {
-        return holds.mapValues { (_, hold) ->
-            if (hold.forceId == null) CityStock()
+    fun openingStocks(holds: Map<String, Hold>, sites: List<Site> = emptyList()): Map<String, CityStock> {
+        val byId = sites.associateBy { it.id }
+        return holds.mapValues { (id, hold) ->
+            val base = if (hold.forceId == null) CityStock()
             else CityStock(
                 gold = 1500,
                 food = 2500,
@@ -59,6 +157,13 @@ object Season {
                 market = 1,
                 barracks = 1,
                 population = 6000,
+            )
+            val site = byId[id] ?: return@mapValues base
+            val max = CityWorks.wallMax(site.kind, site.tier)
+            base.copy(
+                wallMax = max,
+                walls = List(CityWorks.wallCount(site.kind)) { max },
+                siegeMax = CityWorks.siegeMax(site.kind, site.tier),
             )
         }
     }
@@ -203,6 +308,22 @@ object Season {
             .note("${fromName}运往$toName，下一旬送到。")
     }
 
+    fun prepareSiege(state: FieldState, siteId: String): FieldState {
+        val stock = owned(state, siteId) ?: return state.note("这不是自己的城。")
+        if (stock.siegeMax <= 0) return state.note("这里不能准备守城物资。")
+        if (stock.stocked) return state.note("这座城这旬已经准备过。")
+        if (stock.siege >= stock.siegeMax) return state.note("守城物资已经满了。")
+        if (stock.gold < CityWorks.PREP_GOLD || stock.food < CityWorks.PREP_FOOD) return state.note("金钱或粮草不够。")
+        val next = stock.copy(
+            gold = stock.gold - CityWorks.PREP_GOLD,
+            food = stock.food - CityWorks.PREP_FOOD,
+            siege = stock.siege + 1,
+            stocked = true,
+        )
+        val name = state.holds.getValue(siteId).name
+        return state.copy(stocks = state.stocks + (siteId to next)).note("${name}准备守城物资，现在有 ${next.siege}。")
+    }
+
     fun search(state: FieldState): FieldState {
         val found = wildInOwnCities(state)
         if (found.isEmpty()) return state.note("己方城里没有在野武将。")
@@ -251,6 +372,7 @@ object Season {
     fun settle(state: FieldState): FieldState {
         var current = deliver(state)
         current = income(current)
+        current = repairWalls(current)
         current = waver(current)
         return reset(current).copy(season = state.season + 1)
     }
@@ -387,6 +509,21 @@ object Season {
         return state.copy(stocks = stocks).note("己方城池这一旬入金 $goldGain，入粮 $foodGain。")
     }
 
+    private fun repairWalls(state: FieldState): FieldState {
+        var stocks = state.stocks
+        var repaired = false
+        for ((id, stock) in state.stocks) {
+            if (stock.wallMax <= 0 || stock.walls.isEmpty()) continue
+            if (state.holds[id]?.forceId == null) continue
+            val next = stock.walls.map { (it + CityWorks.REPAIR).coerceAtMost(stock.wallMax) }
+            if (next == stock.walls) continue
+            stocks = stocks + (id to stock.copy(walls = next))
+            if (state.holds[id]?.forceId == state.humanId) repaired = true
+        }
+        val current = state.copy(stocks = stocks)
+        return if (repaired) current.note("己方城墙这一旬各修 10。") else current
+    }
+
     private fun waver(state: FieldState): FieldState {
         var current = state
         for (fighter in state.fighters.values) {
@@ -406,8 +543,8 @@ object Season {
     private fun reset(state: FieldState): FieldState {
         val fighters = state.fighters.mapValues { (_, fighter) -> if (fighter.acted) fighter.copy(acted = false) else fighter }
         val stocks = state.stocks.mapValues { (_, stock) ->
-            if (!stock.recruited && !stock.drilled && !stock.built && !stock.crafted && !stock.shipping) stock
-            else stock.copy(recruited = false, drilled = false, built = false, crafted = false, shipping = false)
+            if (!stock.recruited && !stock.drilled && !stock.built && !stock.crafted && !stock.shipping && !stock.stocked) stock
+            else stock.copy(recruited = false, drilled = false, built = false, crafted = false, shipping = false, stocked = false)
         }
         return state.copy(fighters = fighters, stocks = stocks)
     }
@@ -483,6 +620,8 @@ object Season {
             .put("gold", stock.gold).put("food", stock.food).put("soldiers", stock.soldiers).put("morale", stock.morale)
             .put("farm", stock.farm).put("market", stock.market).put("barracks", stock.barracks).put("workshop", stock.workshop)
             .put("population", stock.population)
+            .put("wallMax", stock.wallMax).put("walls", JSONArray(stock.walls))
+            .put("siege", stock.siege).put("siegeMax", stock.siegeMax).put("stocked", stock.stocked)
             .put("spareWeapon", kitJson(stock.spareWeapon)).put("spareHorse", kitJson(stock.spareHorse)).put("spareRelic", kitJson(stock.spareRelic))
             .put("recruited", stock.recruited).put("drilled", stock.drilled).put("built", stock.built)
             .put("crafted", stock.crafted).put("shipping", stock.shipping)
@@ -493,12 +632,23 @@ object Season {
             gold = item.getInt("gold"), food = item.getInt("food"), soldiers = item.getInt("soldiers"), morale = item.getInt("morale"),
             farm = item.getInt("farm"), market = item.getInt("market"), barracks = item.getInt("barracks"), workshop = item.getInt("workshop"),
             population = item.optInt("population"),
+            wallMax = item.optInt("wallMax"),
+            walls = wallList(item),
+            siege = item.optInt("siege"),
+            siegeMax = item.optInt("siegeMax"),
+            stocked = item.optBoolean("stocked"),
             spareWeapon = kitFrom(item.optJSONObject("spareWeapon")),
             spareHorse = kitFrom(item.optJSONObject("spareHorse")),
             spareRelic = kitFrom(item.optJSONObject("spareRelic")),
             recruited = item.optBoolean("recruited"), drilled = item.optBoolean("drilled"), built = item.optBoolean("built"),
             crafted = item.optBoolean("crafted"), shipping = item.optBoolean("shipping"),
         )
+    }
+
+    private fun wallList(item: JSONObject): List<Int> {
+        if (!item.has("walls")) return emptyList()
+        val array = item.optJSONArray("walls") ?: return emptyList()
+        return List(array.length()) { array.getInt(it) }
     }
 
     private fun kitJson(kit: Kit?): JSONObject? {

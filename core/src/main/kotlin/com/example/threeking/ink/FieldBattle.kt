@@ -102,6 +102,7 @@ interface Atlas {
     fun neighbors(q: Int, r: Int): List<Hex>
     fun siteAt(q: Int, r: Int): String?
     fun hexOf(siteId: String): Hex?
+    fun footprint(siteId: String): List<Hex> = listOfNotNull(hexOf(siteId))
 }
 
 object FieldRules {
@@ -297,8 +298,9 @@ object FieldRules {
         val siteId = atlas.siteAt(q, r) ?: return state.say("这一格没有敌军。")
         val hold = state.holds[siteId] ?: return state.say("这一格没有敌军。")
         if (hold.forceId == null || hold.forceId == band.forceId) return state.say("这一格没有敌军。")
-        val garrison = state.bands.find { it.inside && it.siteId == siteId && it.soldiers > 0 }
+        val garrison = state.bands.find { it.inside && it.siteId == siteId && it.soldiers > 0 && it.q == q && it.r == r }
         if (garrison == null) {
+            if (state.bands.any { it.inside && it.siteId == siteId && it.soldiers > 0 }) return state.say("守军还在别的格子上。")
             val (taken, line) = takeSite(state.markActed(band.id), siteId, band.forceId, hold)
             return taken.say(line)
         }
@@ -312,7 +314,12 @@ object FieldRules {
         if (home.forceId != state.humanId) return state.say("这不是自己的城。")
         val stock = state.stocks[siteId]
         if (stock == null || stock.food <= 0) return state.say("城里没有粮，不能出征。")
-        val spot = atlas.neighbors(home.q, home.r).firstOrNull { next ->
+        val foot = atlas.footprint(siteId).toSet()
+        val beside = atlas.neighbors(home.q, home.r).filter { it !in foot }
+        val outside = if (beside.isNotEmpty()) beside else {
+            foot.flatMap { atlas.neighbors(it.q, it.r) }.distinct().filter { it !in foot }
+        }
+        val spot = outside.firstOrNull { next ->
             val terrain = atlas.terrain(next.q, next.r) ?: return@firstOrNull false
             stepCost(terrain, home.kind) != null && !blocked(state, home, next, atlas)
         } ?: return state.say("城外没有空格。")
@@ -436,7 +443,12 @@ object FieldRules {
             combatKit(atkLeader), combatKit(named),
         )
         val defLoss = scaleReceived(rawDef, foe.supply, surroundCount(state, foe)).coerceAtMost(foe.soldiers)
-        val atkLoss = scaleReceived(rawAtk, band.supply, surroundCount(state, band)).coerceAtMost(band.soldiers / 2)
+        val side = if (city && foe.siteId != null) wallSide(state, foe.siteId, Hex(band.q, band.r), atlas) else null
+        val standing = side != null && (state.stocks[foe.siteId]?.walls?.getOrNull(side) ?: 0) > 0
+        val atkLoss = CityWorks.covered(
+            scaleReceived(rawAtk, band.supply, surroundCount(state, band)).coerceAtMost(band.soldiers / 2),
+            standing,
+        )
         var current = state.markActed(band.id)
         if (tactic == Tactic.CHARGE) current = current.edit(band.id) { it.copy(morale = it.morale - 20) }
         val atkName = sideName(current, band)
@@ -468,6 +480,7 @@ object FieldRules {
         } else if (foeNow != null && !city && foeNow.soldiers > 0) {
             lines += "城外对杀，不占城。"
         }
+        if (city && foe.siteId != null && side != null) current = chipWall(current, foe.siteId, side, lines)
         if (city && foe.siteId != null && current.holds[foe.siteId]?.forceId != band.forceId) {
             val stillInside = current.bands.any { it.inside && it.siteId == foe.siteId && it.soldiers > 0 }
             if (!stillInside) {
@@ -494,9 +507,12 @@ object FieldRules {
                 foeLead,
                 atkLead,
             )
-            val counter = scaleReceived(back.first * 5 / 10, false, surroundCount(current, atkNow))
-                .coerceAtLeast(10)
-                .coerceAtMost((atkNow.soldiers / 3).coerceAtLeast(1))
+            val counter = CityWorks.covered(
+                scaleReceived(back.first * 5 / 10, false, surroundCount(current, atkNow))
+                    .coerceAtLeast(10)
+                    .coerceAtMost((atkNow.soldiers / 3).coerceAtLeast(1)),
+                standing,
+            )
             current = current.edit(atkNow.id) { it.copy(soldiers = (it.soldiers - counter).coerceAtLeast(1)) }
             lines += "${sideName(current, foeStill)}反击，减兵 $counter。"
         }
@@ -760,7 +776,7 @@ object FieldRules {
     private fun guardStrike(state: FieldState, bandId: String, atlas: Atlas): FieldState {
         val band = state.bands.find { it.id == bandId } ?: return state
         if (band.acted || band.siteId == null) return state
-        val hex = atlas.hexOf(band.siteId) ?: return state
+        val hex = Hex(band.q, band.r)
         val prey = state.bands.firstOrNull {
             !it.inside && it.forceId == state.humanId && it.soldiers > 0 && hexDist(hex.q, hex.r, it.q, it.r) == 1
         } ?: return state
@@ -899,15 +915,80 @@ object FieldRules {
     )
 
     private fun freeSupplyHex(state: FieldState, origin: Hex, forceId: String, atlas: Atlas, avoid: Hex?): Hex? {
-        val around = atlas.neighbors(origin.q, origin.r).filter { hex ->
+        val home = atlas.siteAt(origin.q, origin.r)
+        val foot = if (home == null) emptySet() else atlas.footprint(home).toSet()
+        val near = atlas.neighbors(origin.q, origin.r).filter { it !in foot }
+        val pool = if (near.isNotEmpty()) near else foot.flatMap { atlas.neighbors(it.q, it.r) }.distinct().filter { it !in foot }
+        val around = pool.filter { hex ->
             hex != avoid && atlas.terrain(hex.q, hex.r) != null &&
                 stepCost(atlas.terrain(hex.q, hex.r) ?: return@filter false, TroopKind.SWORD) != null &&
-                state.bands.none { !it.inside && it.q == hex.q && it.r == hex.r } &&
+                state.bands.none { it.q == hex.q && it.r == hex.r && (it.soldiers > 0 || it.supply) } &&
                 !enemyHolds(state, hex, forceId, atlas)
         }
         if (around.isNotEmpty()) return around.first()
-        val homeClear = state.bands.none { !it.inside && it.q == origin.q && it.r == origin.r }
-        return if (homeClear && avoid != origin) origin else null
+        val homeClear = state.bands.none { it.q == origin.q && it.r == origin.r && (it.soldiers > 0 || it.supply) }
+        return if (homeClear && avoid != origin && origin !in foot) origin else null
+    }
+
+    fun dropSiege(state: FieldState, siteId: String, atlas: Atlas): FieldState {
+        val hold = state.holds[siteId] ?: return state.say("先点一座自己的城。")
+        if (hold.forceId != state.humanId) return state.say("这不是自己的城。")
+        val stock = state.stocks[siteId] ?: return state.say("没有守城物资。")
+        if (stock.siege <= 0) return state.say("没有守城物资。")
+        if (stock.walls.none { it > 0 }) return state.say("城墙都破了。")
+        val center = atlas.hexOf(siteId) ?: return state.say("这座城不在格子上。")
+        val foot = atlas.footprint(siteId).toSet()
+        val outside = LinkedHashSet<Hex>()
+        val seeds = if (foot.isEmpty()) listOf(center) else foot
+        for (hex in seeds) {
+            for (next in atlas.neighbors(hex.q, hex.r)) if (next !in foot) outside += next
+        }
+        val foes = state.bands.filter { band ->
+            !band.inside && !band.supply && band.soldiers > 0 && band.forceId != hold.forceId && Hex(band.q, band.r) in outside
+        }
+        val grouped = foes.groupBy { band ->
+            if (stock.walls.size == 1) 0 else CityWorks.sideOf(center, Hex(band.q, band.r))
+        }
+        val side = stock.walls.indices
+            .filter { stock.walls[it] > 0 }
+            .maxWithOrNull(compareBy<Int>({ grouped[it].orEmpty().sumOf { band -> band.soldiers } }, { -it }))
+            ?: return state.say("城墙都破了。")
+        val targets = grouped[side].orEmpty()
+        if (targets.isEmpty()) return state.say("城外没有相邻敌军。")
+        var current = state
+        var total = 0
+        for (band in targets) {
+            val loss = (band.soldiers / 2).coerceAtLeast(1).coerceAtMost(band.soldiers)
+            total += loss
+            val left = band.soldiers - loss
+            if (left <= 0) current = imprison(current, band, hold.forceId)
+            else current = current.edit(band.id) { it.copy(soldiers = left) }
+        }
+        val leftStock = current.stocks[siteId] ?: stock
+        current = current.copy(stocks = current.stocks + (siteId to leftStock.copy(siege = stock.siege - 1)))
+        return current.say("${hold.name}从${CityWorks.wallName(stock.walls.size, side)}用了守城物资，减兵 $total。")
+    }
+
+    private fun wallSide(state: FieldState, siteId: String, from: Hex, atlas: Atlas): Int? {
+        val stock = state.stocks[siteId] ?: return null
+        if (stock.walls.isEmpty()) return null
+        if (stock.walls.size == 1) return 0
+        val center = atlas.hexOf(siteId) ?: return null
+        val side = CityWorks.sideOf(center, from)
+        return if (side in stock.walls.indices) side else null
+    }
+
+    private fun chipWall(state: FieldState, siteId: String, side: Int, lines: MutableList<String>): FieldState {
+        val stock = state.stocks[siteId] ?: return state
+        if (side !in stock.walls.indices) return state
+        val before = stock.walls[side]
+        if (before <= 0) return state
+        val after = (before - CityWorks.WALL_HIT).coerceAtLeast(0)
+        val walls = stock.walls.toMutableList()
+        walls[side] = after
+        val name = CityWorks.wallName(stock.walls.size, side)
+        if (after == 0) lines += "${name}破了。" else lines += "${name}耐久剩 $after。"
+        return state.copy(stocks = state.stocks + (siteId to stock.copy(walls = walls)))
     }
 
     private fun ownSite(state: FieldState, forceId: String, hex: Hex, atlas: Atlas?): Boolean {
@@ -927,7 +1008,7 @@ object FieldRules {
     }
 
     private fun blocked(state: FieldState, band: Band, hex: Hex, atlas: Atlas): Boolean {
-        if (state.bands.any { !it.inside && it.id != band.id && it.q == hex.q && it.r == hex.r }) return true
+        if (state.bands.any { it.id != band.id && it.q == hex.q && it.r == hex.r && (it.soldiers > 0 || it.supply) }) return true
         val site = atlas.siteAt(hex.q, hex.r) ?: return false
         val owner = state.holds[site]?.forceId
         return owner != null && owner != band.forceId

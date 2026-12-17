@@ -135,6 +135,101 @@ class FieldBattleTest {
     }
 
     @Test
+    fun cityGroundWallsAndSiegeStores() {
+        val open = { _: Int, _: Int -> true }
+        assertEquals(7, CityWorks.hexes(SiteKind.CITY, 1, Hex(0, 0), open).size)
+        assertEquals(1, CityWorks.hexes(SiteKind.CITY, 2, Hex(0, 0), open).size)
+        assertEquals(1, CityWorks.hexes(SiteKind.CITY, 3, Hex(0, 0), open).size)
+        assertEquals(listOf(Hex(0, 0), Hex(1, 0), Hex(-1, 0)), CityWorks.hexes(SiteKind.PASS, 3, Hex(0, 0), open))
+        assertEquals(3, CityWorks.hexes(SiteKind.PORT, 2, Hex(0, 0), open).size)
+        assertEquals(160, CityWorks.wallMax(SiteKind.CITY, 1))
+        assertEquals(100, CityWorks.wallMax(SiteKind.CITY, 2))
+        assertEquals(60, CityWorks.wallMax(SiteKind.CITY, 3))
+        assertEquals(80, CityWorks.wallMax(SiteKind.PASS, 3))
+        assertEquals(0, CityWorks.wallMax(SiteKind.PORT, 2))
+        assertEquals(0, CityWorks.sideOf(Hex(0, 0), Hex(1, 0)))
+        assertEquals(2, CityWorks.sideOf(Hex(0, 0), Hex(-1, 0)))
+        assertEquals(60, CityWorks.covered(80, true))
+        assertEquals(80, CityWorks.covered(80, false))
+
+        val cells = HashMap<Hex, Terrain>()
+        for (q in -1..3) cells[Hex(q, 0)] = Terrain.PLAIN
+        cells[Hex(0, 1)] = Terrain.PLAIN
+        cells[Hex(0, -1)] = Terrain.PLAIN
+        val atlas = FlatAtlas(cells, mapOf(Hex(2, 0) to "ping"))
+        val people = arrayOf(fighter("yan", "颜良", war = 70), fighter("cao", "曹操", war = 70))
+        fun fight(walls: List<Int>?): FieldState {
+            val foe = band("foe", "yuan", 2, 0, TroopKind.SPEAR, soldiers = 8000, leader = "yan", inside = true, siteId = "ping")
+            val self = band("self", "cao", 1, 0, TroopKind.SPEAR, soldiers = 4000, leader = "cao")
+            var state = arena(listOf(self, foe), rng = 4).withFighters(*people)
+            state = state.copy(holds = mapOf("ping" to Hold("ping", "平原", "yuan")))
+            if (walls != null) state = state.copy(stocks = mapOf("ping" to CityStock(wallMax = 160, walls = walls)))
+            return FieldRules.strike(state, "self", 2, 0, "yan", atlas)
+        }
+        val bare = fight(null)
+        val walled = fight(listOf(160, 160, 160, 160))
+        assertEquals(bare.bands.first { it.id == "foe" }.soldiers, walled.bands.first { it.id == "foe" }.soldiers)
+        assertTrue(walled.bands.first { it.id == "self" }.soldiers > bare.bands.first { it.id == "self" }.soldiers)
+        assertEquals(150, walled.stocks.getValue("ping").walls[2])
+        assertTrue(walled.log.any { "西墙耐久剩 150" in it })
+        val broken = fight(listOf(160, 160, 0, 160))
+        assertEquals(bare.bands.first { it.id == "self" }.soldiers, broken.bands.first { it.id == "self" }.soldiers)
+        assertEquals(0, broken.stocks.getValue("ping").walls[2])
+
+        val wide = FlatAtlas(
+            mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN, Hex(0, 1) to Terrain.PLAIN),
+            mapOf(Hex(1, 0) to "ping", Hex(0, 1) to "ping"),
+        )
+        val left = band("left", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 30, leader = "yan", inside = true, siteId = "ping")
+        val right = band("right", "yuan", 0, 1, TroopKind.SPEAR, soldiers = 30, leader = "chun", inside = true, siteId = "ping")
+        val self = band("self", "cao", 0, 0, TroopKind.SPEAR, soldiers = 2000, leader = "cao")
+        var siege = arena(listOf(self, left, right), rng = 2).withFighters(*people, fighter("chun", "淳于琼", war = 40))
+        siege = siege.copy(holds = mapOf("ping" to Hold("ping", "平原", "yuan")))
+        siege = FieldRules.strike(siege, "self", 1, 0, "yan", wide)
+        assertEquals("yuan", siege.holds.getValue("ping").forceId)
+        siege = siege.copy(bands = siege.bands.map { if (it.id == "self") it.copy(acted = false, moved = false) else it })
+        val missed = FieldRules.strike(siege, "self", 1, 0, "yan", wide)
+        assertTrue(missed.log.any { "别的格子" in it })
+        assertEquals("yuan", missed.holds.getValue("ping").forceId)
+        val finished = FieldRules.strike(
+            missed.copy(bands = missed.bands.map { if (it.id == "self") it.copy(acted = false, moved = false) else it }),
+            "self",
+            0,
+            1,
+            "chun",
+            wide,
+        )
+        assertEquals("cao", finished.holds.getValue("ping").forceId)
+
+        val yard = FlatAtlas(mapOf(Hex(0, 0) to Terrain.ROAD, Hex(1, 0) to Terrain.ROAD), mapOf(Hex(1, 0) to "ye"))
+        val guard = band("g", "cao", 1, 0, TroopKind.SPEAR, soldiers = 100, leader = "cao", inside = true, siteId = "ye")
+        val mover = band("m", "cao", 0, 0, TroopKind.SPEAR, soldiers = 100, leader = "cao")
+        val held = arena(listOf(mover, guard)).copy(holds = mapOf("ye" to Hold("ye", "邺", "cao")))
+        assertFalse(Hex(1, 0) in FieldRules.reachable(held, mover, yard))
+        val empty = arena(listOf(mover)).copy(holds = held.holds)
+        assertTrue(Hex(1, 0) in FieldRules.reachable(empty, mover, yard))
+
+        val gate = FlatAtlas(cells, mapOf(Hex(0, 0) to "ping"))
+        val east = band("east", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 800, leader = "yan")
+        val west = band("west", "yuan", -1, 0, TroopKind.SPEAR, soldiers = 800, leader = "chun")
+        var city = arena(listOf(east, west), rng = 1).withFighters(*people, fighter("chun", "淳于琼"))
+        city = city.copy(
+            holds = mapOf("ping" to Hold("ping", "平原", "cao")),
+            stocks = mapOf("ping" to CityStock(wallMax = 100, walls = listOf(100, 100, 100, 100), siege = 1, siegeMax = 3)),
+        )
+        val dropped = FieldRules.dropSiege(city, "ping", gate)
+        assertEquals(400, dropped.bands.first { it.id == "east" }.soldiers)
+        assertEquals(800, dropped.bands.first { it.id == "west" }.soldiers)
+        assertEquals(0, dropped.stocks.getValue("ping").siege)
+        assertTrue(dropped.log.any { "东墙" in it && "守城物资" in it })
+        assertTrue(FieldRules.dropSiege(dropped, "ping", gate).log.any { "没有守城物资" in it })
+        val sealed = city.copy(stocks = mapOf("ping" to city.stocks.getValue("ping").copy(walls = listOf(0, 100, 100, 100))))
+        val quiet = FieldRules.dropSiege(sealed.copy(bands = listOf(east)), "ping", gate)
+        assertEquals(1, quiet.stocks.getValue("ping").siege)
+        assertEquals(800, quiet.bands.first { it.id == "east" }.soldiers)
+    }
+
+    @Test
     fun namedStrikeCutsSoldiersAndCanKillOrSpare() {
         var died = false
         var spared = false

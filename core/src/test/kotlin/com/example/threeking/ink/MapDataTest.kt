@@ -39,6 +39,23 @@ class MapDataTest {
         assertEquals("zhang", InkBake.realmOf(0.16f, 0.74f, sites))
         assertEquals("sun", InkBake.realmOf(0.74f, 0.62f, sites))
         assertEquals("biao", InkBake.realmOf(0.48f, 0.64f, sites))
+        val atlas = HexAtlas(grid, sites)
+        val claimed = HashSet<String>()
+        for (site in sites) {
+            val foot = atlas.footprint(site.id)
+            val center = atlas.hexOf(site.id)
+            if (center == null) continue
+            assertEquals(site.id, center, foot.first())
+            for (hex in foot) {
+                val token = "${hex.q},${hex.r}"
+                assertTrue("$token 被 ${site.id} 和别的城同时占了", claimed.add(token))
+                assertEquals(site.id, atlas.siteAt(hex.q, hex.r))
+            }
+            when (site.kind) {
+                SiteKind.CITY -> assertEquals(if (site.tier <= 1) 7 else 1, foot.size)
+                SiteKind.PASS, SiteKind.PORT -> assertEquals(3, foot.size)
+            }
+        }
     }
 
     @Test
