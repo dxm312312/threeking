@@ -129,6 +129,31 @@ class HudChromeTest {
     }
 
     @Test
+    fun schemeMenuListsFourTricksAndCanGrayOne() {
+        val open = play(1600f, 900f, null, "曹操", 2, "menu-scheme", "夏侯惇", listOf("兵力 3000", "士气 80"))
+        assertEquals("计策", open.buttons.first { it.id == "menu-scheme" }.label)
+        assertEquals(
+            listOf("火攻", "水攻", "埋伏", "夜袭"),
+            listOf("scheme-fire", "scheme-flood", "scheme-ambush", "scheme-night").map { id -> open.buttons.first { it.id == id }.label },
+        )
+        val gray = Hud.scene(
+            1600f, 900f, false, true, null, 2, "曹操", emptyList(), "menu-scheme", "夏侯惇",
+            listOf("兵力 3000"),
+            schemeButtons = listOf(
+                Hud.SchemeButton("scheme-fire", "火攻·邻水", false),
+                Hud.SchemeButton("scheme-flood", "水攻", true),
+                Hud.SchemeButton("scheme-ambush", "埋伏", true),
+                Hud.SchemeButton("scheme-night", "夜袭", true),
+            ),
+        )
+        assertFalse(gray.buttons.first { it.id == "scheme-fire" }.enabled)
+        assertEquals("火攻·邻水", gray.buttons.first { it.id == "scheme-fire" }.label)
+        assertTrue(gray.buttons.first { it.id == "scheme-flood" }.enabled)
+        assertNoOverlap(gray.buttons)
+        assertOnScreen(gray, 1600f, 900f)
+    }
+
+    @Test
     fun commandsFitOnAPhoneAndDoNotCoverTheMap() {
         val scene = play(2400f, 1080f, "新野", "刘备", 8, "menu-talent")
         assertOnScreen(scene, 2400f, 1080f)

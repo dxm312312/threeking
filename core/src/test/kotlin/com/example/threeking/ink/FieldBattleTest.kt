@@ -686,6 +686,155 @@ class FieldBattleTest {
         assertEquals(2, TroopMark.marks(wagon))
     }
 
+    @Test
+    fun schemeChanceUsesTheWrittenRatios() {
+        assertEquals(10, FieldRules.movePoints(TroopKind.CAVALRY))
+        assertEquals(8, FieldRules.movePoints(TroopKind.SPEAR))
+        assertEquals(8, FieldRules.movePoints(TroopKind.SWORD))
+        assertEquals(8, FieldRules.movePoints(TroopKind.HALBERD))
+        assertEquals(8, FieldRules.movePoints(TroopKind.BOW))
+        assertEquals(6, SupplyMarch.MOVE)
+        assertEquals(80, Scheme.FIRE.damagePercent)
+        assertEquals(70, Scheme.FLOOD.damagePercent)
+        assertEquals(120, Scheme.AMBUSH.damagePercent)
+        assertEquals(100, Scheme.NIGHT.damagePercent)
+        assertEquals(SchemeRules.BASE, SchemeRules.chance(false, 40, 40))
+        assertEquals(SchemeRules.BASE + SchemeRules.TERRAIN, SchemeRules.chance(true, 40, 40))
+        assertEquals(SchemeRules.BASE + SchemeRules.INTELLECT_POINT, SchemeRules.chance(false, 41, 40))
+        assertEquals(SchemeRules.BASE - SchemeRules.INTELLECT_POINT, SchemeRules.chance(false, 39, 40))
+        assertEquals(SchemeRules.BASE + SchemeRules.INTELLECT_CAP, SchemeRules.chance(false, 100, 40))
+        assertEquals(SchemeRules.BASE - SchemeRules.INTELLECT_CAP, SchemeRules.chance(false, 0, 80))
+        assertEquals(SchemeRules.CEILING, SchemeRules.chance(true, 100, 0))
+        assertEquals(SchemeRules.FLOOR, 5)
+        assertEquals(SchemeRules.CEILING, 95)
+        assertTrue(SchemeRules.chance(false, 0, 400) >= SchemeRules.FLOOR)
+    }
+
+    @Test
+    fun schemeTerrainFollowsThePlan() {
+        val dry = listOf(Terrain.PLAIN)
+        assertTrue(SchemeRules.gate(Scheme.FIRE, Terrain.FOREST, dry, false).matched)
+        assertTrue(SchemeRules.gate(Scheme.FIRE, Terrain.PLAIN, dry, false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.FIRE, Terrain.PLAIN, dry, false).matched)
+        assertTrue(SchemeRules.gate(Scheme.FIRE, Terrain.HILL, dry, false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.FIRE, Terrain.HILL, dry, false).matched)
+        assertFalse(SchemeRules.gate(Scheme.FIRE, Terrain.ROAD, dry, false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.FIRE, Terrain.FOREST, listOf(Terrain.WATER), false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.FIRE, Terrain.FORD, dry, false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.FIRE, Terrain.PLAIN, listOf(Terrain.SEA), false).allowed)
+        assertTrue(SchemeRules.gate(Scheme.FLOOD, Terrain.FORD, dry, false).matched)
+        assertTrue(SchemeRules.gate(Scheme.FLOOD, Terrain.PLAIN, listOf(Terrain.WATER), false).matched)
+        assertFalse(SchemeRules.gate(Scheme.FLOOD, Terrain.PLAIN, dry, false).allowed)
+        assertTrue(SchemeRules.gate(Scheme.AMBUSH, Terrain.FOREST, dry, false).matched)
+        assertTrue(SchemeRules.gate(Scheme.AMBUSH, Terrain.HILL, dry, false).matched)
+        assertTrue(SchemeRules.gate(Scheme.AMBUSH, Terrain.ROAD, dry, true).matched)
+        assertFalse(SchemeRules.gate(Scheme.AMBUSH, Terrain.PLAIN, dry, false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.AMBUSH, Terrain.ROAD, dry, false).allowed)
+        assertTrue(SchemeRules.gate(Scheme.NIGHT, Terrain.ROAD, dry, false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.NIGHT, Terrain.ROAD, dry, false).matched)
+        assertTrue(SchemeRules.gate(Scheme.NIGHT, Terrain.FOREST, dry, false).matched)
+        assertTrue(SchemeRules.gate(Scheme.NIGHT, Terrain.HILL, dry, false).matched)
+        assertFalse(SchemeRules.gate(Scheme.NIGHT, Terrain.WATER, dry, false).allowed)
+        assertFalse(SchemeRules.gate(Scheme.NIGHT, Terrain.SEA, dry, false).allowed)
+    }
+
+    @Test
+    fun schemeSpendsTheFightAndChangesMorale() {
+        val cells = mapOf(Hex(0, 0) to Terrain.FOREST, Hex(1, 0) to Terrain.PLAIN)
+        val atlas = FlatAtlas(cells)
+        val own = band("m", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val foe = band("e", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 1000, leader = "yan")
+        val people = arrayOf(fighter("cao", "曹操").copy(intellect = 60), fighter("yan", "颜良").copy(intellect = 60))
+        val rate = SchemeRules.chance(true, 60, 60)
+        val win = seedFor(rate, true)
+        val loss = seedFor(rate, false)
+        val struck = FieldRules.scheme(arena(listOf(own, foe), win).withFighters(*people), "m", 1, 0, Scheme.FIRE, atlas)
+        val attacker = struck.bands.first { it.id == "m" }
+        val defender = struck.bands.first { it.id == "e" }
+        val (raw, _) = FieldRules.blow(own, foe, people[0], people[1], Terrain.PLAIN, 1, Tactic.NORMAL, 70, 70)
+        assertEquals(raw * Scheme.FIRE.damagePercent / 100, 1000 - defender.soldiers)
+        assertEquals(100 - SchemeRules.FOE_DOWN, defender.morale)
+        assertEquals(100 + SchemeRules.OWN_UP, attacker.morale)
+        assertEquals(Drag.HALF, defender.drag)
+        assertTrue(attacker.acted && attacker.moved)
+        assertTrue(attacker.soldiers < 1000)
+        val missed = FieldRules.scheme(arena(listOf(own, foe), loss).withFighters(*people), "m", 1, 0, Scheme.FIRE, atlas)
+        assertEquals(1000, missed.bands.first { it.id == "e" }.soldiers)
+        assertEquals(100, missed.bands.first { it.id == "e" }.morale)
+        assertEquals(100 - SchemeRules.OWN_DOWN, missed.bands.first { it.id == "m" }.morale)
+        assertTrue(missed.bands.first { it.id == "m" }.acted)
+        val ambush = FieldRules.scheme(arena(listOf(own, foe), win).withFighters(*people), "m", 1, 0, Scheme.AMBUSH, atlas)
+        assertEquals(1000, ambush.bands.first { it.id == "m" }.soldiers)
+        assertEquals(Drag.NONE, ambush.bands.first { it.id == "e" }.drag)
+        val cart = foe.copy(id = "cart", soldiers = 0, supply = true, leaderId = null)
+        val refused = FieldRules.scheme(arena(listOf(own, cart), win).withFighters(*people), "m", 1, 0, Scheme.FIRE, atlas)
+        assertFalse(refused.bands.first { it.id == "m" }.acted)
+        assertTrue(refused.log.any { "不能当目标" in it })
+        val walked = FieldRules.scheme(arena(listOf(own.copy(moved = true), foe), win).withFighters(*people), "m", 1, 0, Scheme.FIRE, atlas)
+        assertTrue(walked.bands.first { it.id == "m" }.acted)
+        val blocked = FieldRules.move(walked, "m", 0, 0, atlas)
+        assertTrue(blocked.log.any { "已经动过" in it || "不能移动" in it })
+    }
+
+    @Test
+    fun schemeDragCutsTheNextMove() {
+        val road = (0..8).associate { Hex(it, 0) to Terrain.ROAD }
+        val atlas = FlatAtlas(road)
+        val horse = band("m", "cao", 0, 0, TroopKind.CAVALRY, soldiers = 1000, leader = "cao")
+        val halved = horse.copy(drag = Drag.HALF)
+        assertEquals(5, FieldRules.moveBudget(halved))
+        assertTrue(Hex(5, 0) in FieldRules.reachable(arena(listOf(halved)), halved, atlas))
+        assertFalse(Hex(6, 0) in FieldRules.reachable(arena(listOf(halved)), halved, atlas))
+        val crawled = horse.copy(drag = Drag.ONE)
+        val crawl = FieldRules.reachable(arena(listOf(crawled)), crawled, atlas)
+        assertEquals(setOf(Hex(1, 0)), crawl.keys)
+        val rooted = horse.copy(drag = Drag.STOP)
+        assertTrue(FieldRules.reachable(arena(listOf(rooted)), rooted, atlas).isEmpty())
+        val lone = FlatAtlas(mapOf(Hex(0, 0) to Terrain.PLAIN))
+        val stuck = band("e", "yuan", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "yan").copy(drag = Drag.HALF)
+        assertEquals(Drag.HALF, FieldRules.endTurn(arena(listOf(stuck)), lone).bands.first().drag)
+        assertEquals(Drag.NONE, FieldRules.endTurn(arena(listOf(stuck.copy(drag = Drag.STOP))), lone).bands.first().drag)
+        assertEquals(Drag.NONE, FieldRules.endTurn(arena(listOf(stuck.copy(drag = Drag.ONE))), lone).bands.first().drag)
+    }
+
+    @Test
+    fun fullSurroundDropsMoraleByTen() {
+        val cells = listOf(Hex(0, 0), Hex(1, 0), Hex(-1, 0), Hex(0, 1), Hex(0, -1)).associateWith { Terrain.PLAIN }
+        val atlas = FlatAtlas(cells)
+        val center = band("m", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val ring = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1).mapIndexed { index, (q, r) ->
+            band("e$index", "yuan", q, r, TroopKind.SPEAR, soldiers = 500, leader = "yan$index")
+        }
+        val boxed = arena(listOf(center) + ring)
+        assertTrue(FieldRules.fullySurrounded(boxed, center, atlas))
+        val dropped = FieldRules.applySurroundMorale(boxed, atlas)
+        assertEquals(100 - FieldRules.SURROUND_DROP, dropped.bands.first { it.id == "m" }.morale)
+        assertEquals(10, FieldRules.SURROUND_DROP)
+        val open = arena(listOf(center) + ring.drop(1))
+        assertFalse(FieldRules.fullySurrounded(open, center, atlas))
+        assertEquals(100, FieldRules.applySurroundMorale(open, atlas).bands.first { it.id == "m" }.morale)
+        val friend = ring.last().copy(id = "f", forceId = "cao", leaderId = "cao")
+        val helped = arena(listOf(center) + ring.dropLast(1) + friend)
+        assertFalse(FieldRules.fullySurrounded(helped, center, atlas))
+        val cityAtlas = FlatAtlas(cells, mapOf(Hex(0, 1) to "ye"))
+        val held = arena(listOf(center) + ring.filter { it.r != 1 }).copy(
+            holds = mapOf("ye" to Hold("ye", "邺", "yuan")),
+        )
+        assertTrue(FieldRules.fullySurrounded(held, center, cityAtlas))
+        val ours = held.copy(holds = mapOf("ye" to Hold("ye", "邺", "cao")))
+        assertFalse(FieldRules.fullySurrounded(ours, center, cityAtlas))
+        val edge = FlatAtlas(mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN, Hex(0, 1) to Terrain.PLAIN))
+        assertFalse(FieldRules.fullySurrounded(arena(listOf(center)), center, edge))
+    }
+
+    private fun seedFor(rate: Int, success: Boolean): Int {
+        for (seed in 1..4000) {
+            val roll = FieldRules.rollOf(seed)
+            if ((roll < rate) == success) return seed
+        }
+        error("no seed")
+    }
+
     private fun band(
         id: String,
         force: String,

@@ -701,7 +701,7 @@ object Season {
             .put("kind", band.kind.name).put("soldiers", band.soldiers).put("morale", band.morale).put("food", band.food)
             .put("siteId", band.siteId).put("inside", band.inside).put("moved", band.moved).put("acted", band.acted)
             .put("supply", band.supply).put("dry", band.dry).put("starving", band.starving)
-            .put("laborers", band.laborers).put("escorts", band.escorts)
+            .put("laborers", band.laborers).put("escorts", band.escorts).put("drag", band.drag.name)
     }
 
     private fun bandFrom(item: JSONObject): Band {
@@ -726,7 +726,12 @@ object Season {
             starving = item.optBoolean("starving"),
             laborers = item.optInt("laborers"),
             escorts = item.optInt("escorts"),
+            drag = dragOf(item.optString("drag")),
         )
+    }
+
+    private fun dragOf(name: String): Drag {
+        return Drag.entries.firstOrNull { it.name == name } ?: Drag.NONE
     }
 
     private fun fighterJson(fighter: Fighter): JSONObject {

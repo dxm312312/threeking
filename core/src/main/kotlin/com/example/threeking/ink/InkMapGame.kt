@@ -75,6 +75,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var selectedBandId: String? = null
     private var namedOfficer: String? = null
     private var nextTactic = Tactic.NORMAL
+    private var nextScheme: Scheme? = null
     private var reach: Set<Hex> = emptySet()
     private var path: List<Hex> = emptyList()
     private var ghost: Hex? = null
@@ -372,12 +373,21 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             shapes.rect(panel.x, panel.y, panel.w, panel.h)
         }
         for (button in scene.buttons) {
-            val active = buttonActive(button)
+            val active = button.enabled && buttonActive(button)
+            val muted = !button.enabled
             val lip = (button.h * 0.18f).coerceAtLeast(6f)
             val inset = 3f * scene.scale
-            shapes.color = if (active) Color(0.24f, 0.15f, 0.10f, 1f) else Color(0.62f, 0.50f, 0.36f, 1f)
+            shapes.color = when {
+                muted -> Color(0.62f, 0.60f, 0.56f, 1f)
+                active -> Color(0.24f, 0.15f, 0.10f, 1f)
+                else -> Color(0.62f, 0.50f, 0.36f, 1f)
+            }
             shapes.rect(button.x, button.y, button.w, button.h)
-            shapes.color = if (active) Color(0.42f, 0.28f, 0.16f, 1f) else Color(0.98f, 0.95f, 0.88f, 1f)
+            shapes.color = when {
+                muted -> Color(0.82f, 0.80f, 0.76f, 1f)
+                active -> Color(0.42f, 0.28f, 0.16f, 1f)
+                else -> Color(0.98f, 0.95f, 0.88f, 1f)
+            }
             shapes.rect(button.x + inset, button.y + lip, button.w - inset * 2f, button.h - lip - inset)
         }
         drawCaptionBacking()
@@ -411,7 +421,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val ink = Color(0.16f, 0.12f, 0.08f, 1f)
         val paper = Color(0.97f, 0.94f, 0.88f, 1f)
         for (button in scene.buttons) {
-            font.color = if (buttonActive(button)) paper else ink
+            font.color = when {
+                !button.enabled -> Color(0.45f, 0.42f, 0.38f, 1f)
+                buttonActive(button) -> paper
+                else -> ink
+            }
             layout.setText(font, button.label)
             font.draw(batch, button.label, button.x + (button.w - layout.width) / 2f, button.y + (button.h + layout.height) / 2f)
         }
@@ -907,7 +921,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (previous != null && band.id != previous.id && band.forceId != previous.forceId &&
             FieldRules.hexDist(previous.q, previous.r, band.q, band.r) <= attackRange(previous)
         ) {
-            attack(previous, band.q, band.r, band.members())
+            if (nextScheme != null) castScheme(previous, band.q, band.r)
+            else attack(previous, band.q, band.r, band.members())
         }
         selectedBandId = band.id
         selectedSite = null
@@ -946,6 +961,24 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         path = listOf(Hex(band.q, band.r), Hex(q, r))
         ghost = null
         refreshReach()
+    }
+
+    private fun castScheme(band: Band, q: Int, r: Int) {
+        val state = campaign ?: return
+        val map = atlas ?: return
+        val scheme = nextScheme ?: return
+        val acted = FieldRules.scheme(state, band.id, q, r, scheme, map, onPass(band))
+        val spent = acted.bands.find { it.id == band.id }?.acted == true
+        if (spent) nextScheme = null
+        campaign = acted
+        path = listOf(Hex(band.q, band.r), Hex(q, r))
+        ghost = null
+        refreshReach()
+    }
+
+    private fun onPass(band: Band): Boolean {
+        val id = atlas?.siteAt(band.q, band.r) ?: return false
+        return byId[id]?.kind == SiteKind.PASS
     }
 
     private fun attackRange(band: Band): Int = if (band.kind == TroopKind.BOW) 2 else 1
@@ -1179,6 +1212,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             "name" -> cycleName()
             "charge" -> {
                 nextTactic = Tactic.CHARGE
+                nextScheme = null
                 campaign = state.copy(log = (state.log + "下一击用冲锋。").takeLast(18))
             }
             "sway" -> {
@@ -1281,6 +1315,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val cell = grid.atWorld(dataX, dataY)
         val fromHex = cell?.let { spot -> atlas?.siteAt(spot.q, spot.r)?.let { byId[it] } }
         if (cell != null && fromHex != null) {
+            val state = campaign
+            val selected = state?.bands?.find { it.id == selectedBandId && it.forceId == state.humanId }
+            val enemyCity = state?.holds?.get(fromHex.id)?.forceId?.let { it != state.humanId } == true
+            if (nextScheme != null && selected != null && enemyCity &&
+                FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)
+            ) {
+                campaign = state.note("计策不攻城。")
+                return
+            }
             pickSite(fromHex, cell.terrain)
             return
         }
@@ -1322,6 +1365,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             layoutButtons()
             return
         }
+        if (id.startsWith("scheme-")) {
+            pressScheme(id)
+            layoutButtons()
+            return
+        }
         if (id.startsWith("labor-") || id.startsWith("leader-") || id.startsWith("escort-")) {
             pressWagon(id)
             layoutButtons()
@@ -1348,6 +1396,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 menuSiteId = null
                 cityMenu = null
                 wagonPick = WagonPick.NONE
+                nextScheme = null
                 refreshReach()
             }
             "march", "name", "charge", "sway", "turn",
@@ -1428,6 +1477,55 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
     }
 
+    private fun FieldState.note(line: String) = copy(log = (log + line).takeLast(18))
+
+    private fun schemeButtons(band: Band): List<Hud.SchemeButton> {
+        val map = atlas
+        return Scheme.entries.map { scheme ->
+            val gate = if (map == null) {
+                SchemeGate(scheme, false, false, "这一格没有地形。", "地形")
+            } else {
+                FieldRules.schemeGate(scheme, band, map, onPass(band))
+            }
+            val label = when {
+                band.supply -> "${scheme.label}·后勤"
+                band.inside -> "${scheme.label}·城外"
+                band.acted -> "${scheme.label}·已交战"
+                !gate.allowed -> SchemeRules.buttonLabel(scheme, gate)
+                else -> scheme.label
+            }
+            Hud.SchemeButton(scheme.id, label, !band.supply && !band.inside && !band.acted && gate.allowed)
+        }
+    }
+
+    private fun pressScheme(id: String) {
+        val state = campaign ?: return
+        val map = atlas ?: return
+        val band = state.bands.find { it.id == selectedBandId } ?: return
+        val scheme = Scheme.entries.firstOrNull { it.id == id } ?: return
+        if (band.supply) {
+            campaign = state.note("后勤不能放计策。")
+            return
+        }
+        if (band.inside) {
+            campaign = state.note("城里的部队要先出征。")
+            return
+        }
+        if (band.acted) {
+            campaign = state.note("这支部队本回合已经交过手。")
+            return
+        }
+        val gate = FieldRules.schemeGate(scheme, band, map, onPass(band))
+        if (!gate.allowed) {
+            nextScheme = null
+            campaign = state.note(gate.reason)
+            return
+        }
+        nextScheme = scheme
+        nextTactic = Tactic.NORMAL
+        campaign = state.note("下一击用${scheme.label}。")
+    }
+
     private fun layoutButtons() {
         val width = Gdx.graphics.width.coerceAtLeast(1).toFloat()
         val height = Gdx.graphics.height.coerceAtLeast(1).toFloat()
@@ -1437,9 +1535,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val ownOfficer = commandOpen && band != null && state != null && band.forceId == state.humanId && !band.leaderId.isNullOrBlank()
         val showCity = commandOpen && site != null && site.id == menuSiteId && ownCity(site)
         if (ownOfficer) {
-            if (cityMenu != null && cityMenu != "menu-battle") cityMenu = null
+            if (cityMenu != null && cityMenu != "menu-battle" && cityMenu != "menu-scheme") cityMenu = null
             wagonPick = WagonPick.NONE
-        } else if (!showCity || cityMenu == "menu-battle") {
+        } else if (!showCity || cityMenu == "menu-battle" || cityMenu == "menu-scheme") {
             cityMenu = null
             wagonPick = WagonPick.NONE
         }
@@ -1471,6 +1569,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             warCommands = if (showCity && wagonPick != WagonPick.NONE && state != null && site != null) {
                 wagonCommands(state, site.id)
             } else null,
+            schemeButtons = if (ownOfficer && band != null) schemeButtons(band) else null,
         )
     }
 

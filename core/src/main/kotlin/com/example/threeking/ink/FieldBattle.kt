@@ -125,6 +125,8 @@ data class Band(
     val laborers: Int = 0,
     /** 跟后勤出动的兵马。没有将领时为 0，从城里的兵扣除。 */
     val escorts: Int = 0,
+    /** 计策留下的移动限制。 */
+    val drag: Drag = Drag.NONE,
 ) {
     fun members(): List<String> = listOfNotNull(leaderId) + deputyIds
 
@@ -162,6 +164,19 @@ object FieldRules {
     const val SUPPLY_GRACE = 3
 
     fun movePoints(kind: TroopKind): Int = if (kind == TroopKind.CAVALRY) 10 else 8
+
+    /** 上下左右都被敌方部队或敌城占住时，每旬扣的士气。己方、空地不算。 */
+    const val SURROUND_DROP = 10
+
+    fun moveBudget(band: Band): Int {
+        val base = if (band.supply) SupplyMarch.movePoints(band.laborers, band.escorts, band.food) else movePoints(band.kind)
+        return when (band.drag) {
+            Drag.NONE -> base
+            Drag.HALF -> (base / 2).coerceAtLeast(1)
+            Drag.ONE -> 1
+            Drag.STOP -> 0
+        }
+    }
 
     /** 单挑不加成。作战部队两支邻格敌军 ×1.5，三支及以上 ×2。后勤有一支邻格敌军就是 ×2。 */
     fun scaleReceived(loss: Int, supply: Boolean, enemies: Int): Int = when {
@@ -282,7 +297,8 @@ object FieldRules {
 
     fun reachable(state: FieldState, band: Band, atlas: Atlas): Map<Hex, Int> {
         if (band.moved || band.acted || band.inside) return emptyMap()
-        val budget = if (band.supply) SupplyMarch.movePoints(band.laborers, band.escorts, band.food) else movePoints(band.kind)
+        val budget = moveBudget(band)
+        if (budget <= 0) return emptyMap()
         val start = Hex(band.q, band.r)
         if (inInfluence(state, band, start) && !canLeaveInfluence(state, band, atlas, budget)) return oneHex(state, band, atlas)
         return spread(state, band, atlas, budget, stopOnEntry = true)
@@ -334,10 +350,11 @@ object FieldRules {
     fun move(state: FieldState, bandId: String, q: Int, r: Int, atlas: Atlas, byAi: Boolean = false): FieldState {
         val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
         if (!byAi && band.forceId != state.humanId) return state.say("只能指挥自己的部队。")
+        if (band.drag == Drag.STOP) return state.say("这支部队这旬不能移动。")
         if (band.moved || band.acted) return state.say("这支部队本回合已经动过。")
         val dest = Hex(q, r)
         if (dest !in reachable(state, band, atlas)) return state.say("走不到这一格。")
-        val stepped = band.copy(q = q, r = r, moved = true)
+        val stepped = band.copy(q = q, r = r, moved = true, drag = if (band.drag == Drag.HALF) Drag.NONE else band.drag)
         val supplied = if (!band.supply && ownSite(state, band.forceId, dest, atlas)) stepped.copy(morale = max(stepped.morale, 80)) else stepped
         val name = sideName(state, band)
         return state.put(supplied).say("${name}部沿格移动。")
@@ -503,9 +520,141 @@ object FieldRules {
         return marked.copy(fighters = marked.fighters + (fighter.id to joined)).say("劝降${fighter.name}，他归入$lord。")
     }
 
+    fun schemeGate(scheme: Scheme, band: Band, atlas: Atlas, onPass: Boolean): SchemeGate {
+        val terrain = atlas.terrain(band.q, band.r) ?: Terrain.PLAIN
+        val around = atlas.neighbors(band.q, band.r).mapNotNull { atlas.terrain(it.q, it.r) }
+        return SchemeRules.gate(scheme, terrain, around, onPass)
+    }
+
+    fun scheme(
+        state: FieldState,
+        bandId: String,
+        q: Int,
+        r: Int,
+        scheme: Scheme,
+        atlas: Atlas,
+        onPass: Boolean = false,
+    ): FieldState {
+        val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
+        if (band.supply) return state.say("后勤不能放计策。")
+        if (band.forceId != state.humanId) return state.say("只能指挥自己的部队。")
+        if (band.inside) return state.say("城里的部队要先出征。")
+        if (band.leaderId == null) return state.say("没有主将。")
+        if (band.acted) return state.say("这支部队本回合已经交过手。")
+        val gate = schemeGate(scheme, band, atlas, onPass)
+        if (!gate.allowed) return state.say(gate.reason)
+        val range = if (band.kind == TroopKind.BOW) 2 else 1
+        if (hexDist(band.q, band.r, q, r) > range) return state.say("打不到这一格。")
+        val foe = state.bands.find { !it.inside && it.q == q && it.r == r && it.forceId != band.forceId }
+        if (foe == null) {
+            return if (atlas.siteAt(q, r) != null) state.say("计策不攻城。") else state.say("这一格没有敌军。")
+        }
+        if (foe.supply) return state.say("后勤不能当目标。")
+        val own = state.fighters[band.leaderId]
+        val enemy = foe.leaderId?.let { state.fighters[it] }
+        val rate = SchemeRules.chance(gate.matched, own?.intellect ?: 0, enemy?.intellect ?: 0)
+        val (rolled, number) = state.roll(100)
+        if (number >= rate) {
+            val mood = (band.morale - SchemeRules.OWN_DOWN).coerceAtLeast(0)
+            return rolled.edit(band.id) { it.copy(morale = mood) }.markActed(band.id).say("${scheme.label}未成。")
+        }
+        val terrain = atlas.terrain(foe.q, foe.r) ?: Terrain.PLAIN
+        val dist = hexDist(band.q, band.r, foe.q, foe.r)
+        val (rawDef, _) = blow(
+            band, foe, own, enemy, terrain, dist, Tactic.NORMAL,
+            own?.lead ?: 0, enemy?.lead ?: 0,
+            combatKit(own), combatKit(enemy),
+        )
+        val loss = (rawDef.toLong() * scheme.damagePercent / 100).toInt().coerceIn(0, foe.soldiers)
+        var current = rolled.edit(foe.id) {
+            it.copy(
+                soldiers = (it.soldiers - loss).coerceAtLeast(0),
+                morale = (it.morale - SchemeRules.FOE_DOWN).coerceAtLeast(0),
+                drag = scheme.drag,
+            )
+        }
+        current = current.edit(band.id) { it.copy(morale = it.morale + SchemeRules.OWN_UP) }.markActed(band.id)
+        val lines = ArrayList<String>()
+        lines += "${scheme.label}成功，减兵 $loss。"
+        when (scheme) {
+            Scheme.FIRE -> lines += "敌军移动力减半。"
+            Scheme.FLOOD -> lines += "敌军移动力降到 1。"
+            Scheme.AMBUSH -> lines += "敌军不能反击。"
+            Scheme.NIGHT -> lines += "敌军下一旬不能移动。"
+        }
+        if (scheme != Scheme.AMBUSH) current = schemeCounter(current, band.id, foe.id, atlas, lines)
+        val foeNow = current.bands.find { it.id == foe.id }
+        if (foeNow != null && foeNow.soldiers <= 0) {
+            lines += "${sideName(current, foeNow)}部兵力耗尽。"
+            val captives = foeNow.members().mapNotNull { current.fighters[it] }.filter { it.alive }
+            current = imprison(current, foeNow, band.forceId)
+            if (captives.isNotEmpty()) lines += captives.joinToString("、") { it.name } + "被俘。"
+        }
+        return lines.fold(current) { acc, line -> acc.say(line) }
+    }
+
+    /** 上下左右四格都是敌方部队或敌城。边角凑不满四格不算。己方和空地不算。 */
+    fun fullySurrounded(state: FieldState, band: Band, atlas: Atlas): Boolean {
+        val neighbors = atlas.neighbors(band.q, band.r)
+        if (neighbors.size < 4) return false
+        return neighbors.all { enemySeals(state, band, it, atlas) }
+    }
+
+    fun applySurroundMorale(state: FieldState, atlas: Atlas): FieldState {
+        var current = state
+        for (band in state.bands) {
+            val now = current.bands.find { it.id == band.id } ?: continue
+            if (!fullySurrounded(current, now, atlas)) continue
+            val mood = (now.morale - SURROUND_DROP).coerceAtLeast(0)
+            if (mood == now.morale) continue
+            current = current.edit(now.id) { it.copy(morale = mood) }
+            current = current.say("${sideName(current, now)}部被围，士气下降。")
+        }
+        return current
+    }
+
+    private fun enemySeals(state: FieldState, band: Band, hex: Hex, atlas: Atlas): Boolean {
+        val unit = state.bands.any {
+            it.id != band.id && !it.inside && it.forceId != band.forceId &&
+                it.q == hex.q && it.r == hex.r && (it.soldiers > 0 || it.supply)
+        }
+        if (unit) return true
+        val site = atlas.siteAt(hex.q, hex.r) ?: return false
+        val owner = state.holds[site]?.forceId
+        return owner != null && owner != band.forceId
+    }
+
+    private fun schemeCounter(
+        state: FieldState,
+        bandId: String,
+        foeId: String,
+        atlas: Atlas,
+        lines: MutableList<String>,
+    ): FieldState {
+        val atk = state.bands.find { it.id == bandId } ?: return state
+        val foe = state.bands.find { it.id == foeId } ?: return state
+        if (atk.soldiers <= 0 || foe.soldiers <= 0) return state
+        if (hexDist(atk.q, atk.r, foe.q, foe.r) > 1) return state
+        val named = foe.leaderId?.let { state.fighters[it] }
+        val atkLeader = atk.leaderId?.let { state.fighters[it] }
+        val back = blow(
+            foe, atk, named, atkLeader,
+            atlas.terrain(atk.q, atk.r) ?: Terrain.PLAIN,
+            1, Tactic.NORMAL,
+            named?.lead ?: 0, atkLeader?.lead ?: 0,
+            combatKit(named), combatKit(atkLeader),
+        )
+        val counter = scaleReceived(back.first * 5 / 10, false, surroundCount(state, atk))
+            .coerceAtLeast(10)
+            .coerceAtMost((atk.soldiers / 3).coerceAtLeast(1))
+        lines += "${sideName(state, foe)}反击，减兵 $counter。"
+        return state.edit(atk.id) { it.copy(soldiers = (it.soldiers - counter).coerceAtLeast(1)) }
+    }
+
     fun endTurn(state: FieldState, atlas: Atlas): FieldState {
         val finished = state.season
         var current = Season.settle(state)
+        current = applySurroundMorale(current, atlas)
         current = moraleTrouble(current)
         current = feed(current, atlas)
         current = current.copy(bands = current.bands.map { it.copy(moved = false, acted = false) })
@@ -515,6 +664,9 @@ object FieldRules {
         for (id in current.bands.filter { it.inside && it.forceId != current.humanId }.map { it.id }) {
             current = guardStrike(current, id, atlas)
         }
+        current = current.copy(bands = current.bands.map { band ->
+            if (band.drag == Drag.ONE || band.drag == Drag.STOP) band.copy(drag = Drag.NONE) else band
+        })
         return current.say("第 $finished 旬结束。城外的仗还在。")
     }
 
@@ -1149,6 +1301,11 @@ object FieldRules {
     private fun FieldState.markActed(id: String) = edit(id) { it.copy(acted = true, moved = true) }
 
     internal fun FieldState.say(line: String) = copy(log = (log + line).takeLast(18))
+
+    fun rollOf(rng: Int, mod: Int = 100): Int {
+        val blank = FieldState(emptyList(), emptyMap(), emptyMap(), emptyList(), "cao", rng)
+        return blank.roll(mod).second
+    }
 
     internal fun FieldState.roll(mod: Int): Pair<FieldState, Int> {
         var x = rng

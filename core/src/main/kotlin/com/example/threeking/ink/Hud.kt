@@ -13,6 +13,7 @@ data class HudButton(
     val y: Float,
     val w: Float,
     val h: Float,
+    val enabled: Boolean = true,
 )
 
 data class HudRect(
@@ -56,6 +57,8 @@ object Hud {
     const val PANEL_ALPHA = 1f
 
     data class CityGroup(val id: String, val label: String, val commands: List<Pair<String, String>>)
+
+    data class SchemeButton(val id: String, val label: String, val enabled: Boolean = true)
 
     val cityGroups = listOf(
         CityGroup(
@@ -147,6 +150,7 @@ object Hud {
         for ((_, label) in styleCommands) append(label)
         append("所属人口粮草金钱城墙设施守将兵力士气统率位置在无")
         append("民夫兵马将领不带")
+        append("计策火攻水攻埋伏夜袭邻水地形要贴河要林丘水上已交战后勤城外")
         append("0123456789")
         append("建安五年官渡")
     }
@@ -165,6 +169,7 @@ object Hud {
         info: List<String> = emptyList(),
         infoTitle: String? = null,
         warCommands: List<Pair<String, String>>? = null,
+        schemeButtons: List<SchemeButton>? = null,
     ): HudScene {
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
         val scale = uiScale(screenH)
@@ -180,7 +185,7 @@ object Hud {
             return HudScene(buttons, panels, hint, null, null, null, scale, false)
         }
         val playing = playBar(
-            screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle, warCommands,
+            screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle, warCommands, schemeButtons,
         )
         buttons += playing.buttons
         panels += playing.panels
@@ -221,6 +226,7 @@ object Hud {
         info: List<String>,
         infoTitle: String?,
         warCommands: List<Pair<String, String>>?,
+        schemeButtons: List<SchemeButton>?,
     ): PlayBar {
         val bh = buttonHeight(scale)
         val right = screenW - margin
@@ -242,14 +248,20 @@ object Hud {
         val city = if (warCommands == null) cityGroups else cityGroups.map { group ->
             if (group.id == "menu-war") group.copy(commands = warCommands) else group
         }
+        val battle = if (schemeButtons == null) {
+            battleGroups + CityGroup("menu-scheme", "计策", Scheme.entries.map { it.id to it.label })
+        } else {
+            battleGroups + CityGroup("menu-scheme", "计策", schemeButtons.map { it.id to it.label })
+        }
         val groups = when {
-            unitTitle != null -> battleGroups
+            unitTitle != null -> battle
             !cityName.isNullOrBlank() -> city
             else -> emptyList()
         }
         val heading = unitTitle ?: cityName ?: infoTitle
+        val disabled = schemeButtons.orEmpty().filter { !it.enabled }.map { it.id }.toSet()
         val column = if (groups.isEmpty()) null else commandColumn(
-            screenW, screenH, scale, margin, gap, groups, openMenu, bar.h, if (info.isEmpty()) heading else null,
+            screenW, screenH, scale, margin, gap, groups, openMenu, bar.h, if (info.isEmpty()) heading else null, disabled,
         )
         if (column != null) {
             buttons += column.buttons
@@ -278,6 +290,7 @@ object Hud {
         openMenu: String?,
         floor: Float,
         heading: String?,
+        disabled: Set<String> = emptySet(),
     ): CommandColumn {
         val bh = buttonHeight(scale)
         val parentW = groups.maxOf { buttonWidth(it.label, scale) }
@@ -297,7 +310,7 @@ object Hud {
         }
         open?.commands?.forEachIndexed { index, (id, label) ->
             val y = firstY - index * (bh + gap)
-            buttons += HudButton(id, label, childX, y, childW, bh)
+            buttons += HudButton(id, label, childX, y, childW, bh, enabled = id !in disabled)
         }
         val lowest = buttons.minOf { it.y }
         val shift = if (lowest < floor + gap) floor + gap - lowest else 0f
