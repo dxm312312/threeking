@@ -582,7 +582,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.rect(cx - half * 0.34f, cy - half * 0.12f, half * 0.68f, half * 0.24f)
     }
 
-    /** 出征是一队着色小人，后勤是一队运粮车。个数都按每满 1000 一个，同格排开。 */
+    /** 出征是一队着色小人，后勤是一队运粮车。个数都按兵力每满 1000 一个，同格排开。 */
     private fun paintFieldBands() {
         val state = campaign ?: return
         val slot = grid.size * 0.16f
@@ -593,7 +593,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (!supply && band.soldiers <= 0) continue
             val cell = grid.at(band.q, band.r) ?: continue
             val texture = if (supply) cartTexture else soldierTexture
-            val spots = TroopMark.slots(TroopMark.pieces(if (supply) band.food else band.soldiers))
+            val spots = TroopMark.slots(TroopMark.marks(band))
             val minCol = spots.minOf { it.first }
             val maxCol = spots.maxOf { it.first }
             val maxRow = spots.maxOf { it.second }
@@ -793,9 +793,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun unitFacts(state: FieldState, band: Band): List<String> {
-        val fighter = band.leaderId?.let { state.fighters[it] }
         val place = band.siteId?.let { byId[it]?.name }?.let { name -> if (band.inside) "在$name" else name }
             ?: "${band.q},${band.r}"
+        if (band.supply) {
+            return listOf(
+                "粮草 ${band.food}",
+                "位置 $place",
+            )
+        }
+        val fighter = band.leaderId?.let { state.fighters[it] }
         return listOf(
             "兵力 ${band.soldiers}",
             "士气 ${band.morale}",
@@ -1337,6 +1343,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             cityMenu = null
         }
         val heading = when {
+            band != null && band.supply -> "后勤"
             band != null && state != null -> officerName(state, band)
             site != null -> site.name
             else -> null

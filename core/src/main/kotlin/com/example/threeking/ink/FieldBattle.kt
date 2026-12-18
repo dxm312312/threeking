@@ -20,12 +20,14 @@ enum class TroopKind(val label: String) {
 
 enum class Tactic { NORMAL, CHARGE }
 
-/** 一格里的出征小人和运粮车。每满 1000 一个，不满 1000 仍是 1 个，最多 10 个。 */
+/** 一格里的出征小人和运粮车。出征和后勤都按兵力计，不按粮草。每满 1000 一个，不满 1000 仍是 1 个，最多 10 个。 */
 object TroopMark {
     fun pieces(amount: Int): Int {
         if (amount < 1000) return 1
         return (amount / 1000).coerceAtMost(10)
     }
+
+    fun marks(band: Band): Int = pieces(band.soldiers)
 
     fun slots(count: Int): List<Pair<Int, Int>> {
         val n = count.coerceIn(1, 10)

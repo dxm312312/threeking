@@ -605,6 +605,9 @@ class FieldBattleTest {
         assertEquals(5, TroopMark.slots(5).size)
         assertEquals(10, TroopMark.slots(10).size)
         assertEquals(5, TroopMark.slots(10).maxOf { it.first } + 1)
+        val cart = band("cart", "cao", 1, 0, TroopKind.SWORD, soldiers = 0).copy(supply = true, food = 8000)
+        assertEquals(1, TroopMark.marks(cart))
+        assertEquals(5, TroopMark.marks(cart.copy(supply = false, soldiers = 5000, food = 8000)))
     }
 
     private fun band(
