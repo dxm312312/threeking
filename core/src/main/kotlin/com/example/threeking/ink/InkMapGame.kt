@@ -43,6 +43,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var style = InkStyle.WASH
     private var showHex = true
     private var selectedSite: Site? = null
+    private var menuSiteId: String? = null
+    private var cityMenu: String? = null
     private var selectedTerrain = Terrain.PLAIN
     private var terrainPoint = ""
     private var hasPick = false
@@ -347,14 +349,24 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         for (button in scene.buttons) {
             val active = buttonActive(button)
-            shapes.color = if (active) Color(0.33f, 0.22f, 0.14f, 1f) else Color(0.96f, 0.93f, 0.86f, 1f)
+            val lip = (button.h * 0.18f).coerceAtLeast(6f)
+            val inset = 3f * scene.scale
+            shapes.color = if (active) Color(0.24f, 0.15f, 0.10f, 1f) else Color(0.62f, 0.50f, 0.36f, 1f)
             shapes.rect(button.x, button.y, button.w, button.h)
+            shapes.color = if (active) Color(0.42f, 0.28f, 0.16f, 1f) else Color(0.98f, 0.95f, 0.88f, 1f)
+            shapes.rect(button.x + inset, button.y + lip, button.w - inset * 2f, button.h - lip - inset)
         }
         drawCaptionBacking()
         shapes.end()
         shapes.begin(ShapeRenderer.ShapeType.Line)
-        shapes.color = Color(0.22f, 0.16f, 0.12f, 0.85f)
-        for (button in scene.buttons) shapes.rect(button.x, button.y, button.w, button.h)
+        shapes.color = Color(0.22f, 0.16f, 0.12f, 1f)
+        for (button in scene.buttons) {
+            shapes.rect(button.x, button.y, button.w, button.h)
+            val inset = 3f * scene.scale
+            if (button.w > inset * 4f && button.h > inset * 4f) {
+                shapes.rect(button.x + inset, button.y + inset, button.w - inset * 2f, button.h - inset * 2f)
+            }
+        }
         if (!scene.inPlay && !awaitingForce && hasPick) shapes.rect(16f, 48f, 250f, 132f)
         shapes.end()
 
@@ -1063,10 +1075,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val cell = grid.atWorld(dataX, dataY)
         val fromHex = cell?.let { spot -> atlas?.siteAt(spot.q, spot.r)?.let { byId[it] } }
         if (cell != null && fromHex != null) {
-            selectedSite = fromHex
-            selectedTerrain = cell.terrain
-            terrainPoint = ""
-            hasPick = true
+            pickSite(fromHex, cell.terrain)
             return
         }
         val nearest = sites.minByOrNull { hypot(it.x - dataX, it.y - dataY) }
@@ -1074,20 +1083,24 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val p = project(nearest.x, nearest.y)
             val pixel = hypot(p.x - screenX, p.y - (Gdx.graphics.height - screenY))
             if (pixel < 28f) {
-                selectedSite = nearest
-                selectedTerrain = cell?.terrain ?: TerrainField.terrainAt(nearest.x, nearest.y)
-                terrainPoint = ""
-                hasPick = true
+                pickSite(nearest, cell?.terrain ?: TerrainField.terrainAt(nearest.x, nearest.y))
                 return
             }
         }
         selectedSite = null
+        menuSiteId = null
+        cityMenu = null
         selectedTerrain = cell?.terrain ?: TerrainField.terrainAt(dataX, dataY)
         terrainPoint = if (selectedTerrain == Terrain.SEA) "图外是海" else "这一格没有城关"
         hasPick = true
     }
 
     private fun press(id: String) {
+        if (id.startsWith("menu-")) {
+            cityMenu = if (cityMenu == id) null else id
+            layoutButtons()
+            return
+        }
         when (id) {
             "ink" -> style = InkStyle.INK
             "wash" -> style = InkStyle.WASH
@@ -1102,6 +1115,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 }
                 selectedSite = null
                 hasPick = false
+                menuSiteId = null
+                cityMenu = null
             }
             "march", "name", "charge", "sway", "turn",
             "train", "govern", "explore", "envoy",
@@ -1124,6 +1139,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         selectedSite = site
         hasPick = true
+        menuSiteId = null
+        cityMenu = null
         lookAt(site)
         layoutButtons()
         Gdx.app.log("InkMap", "对准 ${site.name}")
@@ -1141,22 +1158,46 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         "wash" -> style == InkStyle.WASH
         "seal" -> style == InkStyle.SEAL
         "hex" -> showHex
-        else -> false
+        else -> button.id == cityMenu
+    }
+
+    private fun ownCity(site: Site?): Boolean {
+        val state = campaign ?: return false
+        val hold = site?.let { state.holds[it.id] } ?: return false
+        return hold.forceId != null && hold.forceId == state.humanId
+    }
+
+    private fun pickSite(site: Site, terrain: Terrain) {
+        selectedSite = site
+        selectedTerrain = terrain
+        terrainPoint = ""
+        hasPick = true
+        if (ownCity(site)) {
+            if (menuSiteId != site.id) cityMenu = null
+            menuSiteId = site.id
+        } else {
+            menuSiteId = null
+            cityMenu = null
+        }
     }
 
     private fun layoutButtons() {
         val width = Gdx.graphics.width.coerceAtLeast(1).toFloat()
         val height = Gdx.graphics.height.coerceAtLeast(1).toFloat()
         val state = campaign
+        val site = selectedSite
+        val showCity = site != null && site.id == menuSiteId && ownCity(site)
+        if (!showCity) cityMenu = null
         scene = Hud.scene(
             screenW = width,
             screenH = height,
             awaitingForce = awaitingForce,
             inPlay = playBattle && !awaitingForce,
-            cityName = selectedSite?.name,
+            cityName = if (showCity) site?.name else null,
             season = state?.season ?: 1,
             forceName = state?.let { Names.forceOf(it.humanId) } ?: pendingForce?.let { Names.forceOf(it) }.orEmpty(),
             seats = Opening.seats.map { it.forceId to Names.forceOf(it.forceId) },
+            openMenu = cityMenu,
         )
     }
 
