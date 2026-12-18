@@ -12,7 +12,7 @@ enum class InkStyle(val title: String) {
 }
 
 /**
- * 干净的策略底图：平涂陆地、海、河，再铺建安五年八方的色块。
+ * 方格策略底图：平涂海、陆、河和山脊，再铺建安五年八方的色块。
  * 谁的地仍是离最近的有主城关。格子、城关和文字另外画。
  */
 object InkBake {
@@ -50,8 +50,9 @@ object InkBake {
     private fun paint(style: InkStyle, sites: List<Site>): Pixmap {
         val surface = Surface(SIZE, SIZE)
         surface.fillFlat()
-        surface.riversFlat()
         surface.realmsFlat(sites)
+        surface.ridgesFlat()
+        surface.riversFlat()
         surface.coastFlat()
         return surface.toPixmap()
     }
@@ -61,8 +62,8 @@ object InkBake {
         val px = IntArray(w * h)
 
         fun fillFlat() {
-            val sea = pack(176, 198, 206)
-            val land = pack(214, 206, 186)
+            val sea = pack(64, 122, 156)
+            val land = pack(186, 178, 140)
             for (i in px.indices) px[i] = sea
             for (y in 0 until h) {
                 val v = yToV(y)
@@ -73,11 +74,16 @@ object InkBake {
             }
         }
 
+        fun ridgesFlat() {
+            val stone = Rgb(108, 104, 96)
+            for (ridge in Geo.ridges) strokeChain(ridge, 0.009f, stone, 1f)
+        }
+
         fun riversFlat() {
-            val water = Rgb(78, 146, 176)
-            strokeChain(Geo.yellow, 0.008f, water, 1f)
-            strokeChain(Geo.han, 0.005f, water, 1f)
-            strokeChain(Geo.yangtze, 0.011f, water, 1f)
+            val water = Rgb(46, 116, 164)
+            strokeChain(Geo.yellow, 0.012f, water, 1f)
+            strokeChain(Geo.han, 0.008f, water, 1f)
+            strokeChain(Geo.yangtze, 0.014f, water, 1f)
             for (lake in Geo.lakes) stampEllipse(lake.x, lake.y, lake.rx, lake.ry, water, 1f)
         }
 
@@ -98,7 +104,7 @@ object InkBake {
 
         fun coastFlat() {
             val poly = Geo.land
-            val ink = Rgb(90, 98, 104)
+            val ink = Rgb(36, 72, 92)
             for (i in poly.indices) {
                 val a = poly[i]
                 val b = poly[(i + 1) % poly.size]

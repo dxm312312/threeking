@@ -34,11 +34,11 @@ class MapDataTest {
         val (q, r) = grid.worldToAxial(sample.x, sample.y)
         assertEquals(sample.q, q)
         assertEquals(sample.r, r)
-        assertEquals("cao", InkBake.realmOf(0.54f, 0.50f, sites))
-        assertEquals("yuan", InkBake.realmOf(0.58f, 0.14f, sites))
-        assertEquals("zhang", InkBake.realmOf(0.16f, 0.74f, sites))
-        assertEquals("sun", InkBake.realmOf(0.74f, 0.62f, sites))
-        assertEquals("biao", InkBake.realmOf(0.48f, 0.64f, sites))
+        assertEquals("cao", InkBake.realmOf(0.48f, 0.50f, sites))
+        assertEquals("yuan", InkBake.realmOf(0.54f, 0.20f, sites))
+        assertEquals("zhang", InkBake.realmOf(0.14f, 0.74f, sites))
+        assertEquals("sun", InkBake.realmOf(0.80f, 0.68f, sites))
+        assertEquals("biao", InkBake.realmOf(0.40f, 0.62f, sites))
         val atlas = HexAtlas(grid, sites)
         val claimed = HashSet<String>()
         for (site in sites) {
@@ -62,6 +62,50 @@ class MapDataTest {
         val ordinary = sites.filter { it.kind != SiteKind.CITY || it.tier > 1 }
         val tiles = ordinary.sumOf { atlas.footprint(it.id).size }
         assertTrue("普通城、关、港应占出中心以外的格子", tiles > ordinary.size)
+    }
+
+    @Test
+    fun sitesFollowThreeKingdomsGeography() {
+        val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
+        val at = sites.associateBy { it.id }
+        fun northOf(id: String, other: String) = assertTrue(id, at.getValue(id).y < at.getValue(other).y)
+        fun westOf(id: String, other: String) = assertTrue(id, at.getValue(id).x < at.getValue(other).x)
+        northOf("ye", "xuchang")
+        northOf("jinyang", "changan")
+        westOf("changan", "luoyang")
+        westOf("changan", "xuchang")
+        northOf("xuchang", "xiangyang")
+        westOf("chengdu", "xiangyang")
+        northOf("xiangyang", "chengdu")
+        westOf("xiangyang", "wu")
+        northOf("wu", "kuaiji")
+        westOf("tianshui", "changan")
+        northOf("tianshui", "changan")
+        westOf("changan", "tongguan")
+        westOf("tongguan", "luoyang")
+        westOf("luoyang", "hulao")
+        westOf("hulao", "chenliu")
+        northOf("changan", "yangping")
+        northOf("yangping", "hanzhong")
+        northOf("hanzhong", "jianmen")
+        northOf("jianmen", "chengdu")
+        westOf("jianmen", "jiameng")
+        westOf("changan", "wuguan")
+        westOf("wuguan", "wan")
+        westOf("tianshui", "sanguan")
+        westOf("sanguan", "changan")
+        northOf("tianshui", "qishan")
+        westOf("yongan", "yiling")
+        westOf("yiling", "jiangling")
+        northOf("baima", "guandu")
+        northOf("guandu", "xuchang")
+        northOf("mengjin", "luoyang")
+        assertTrue(Geo.distToChain(at.getValue("xiakou").x, at.getValue("xiakou").y, Geo.yangtze) < 0.012f)
+        assertTrue(Geo.distToChain(at.getValue("xiakou").x, at.getValue("xiakou").y, Geo.han) < 0.012f)
+        assertTrue(Geo.yellow.size >= 8)
+        assertTrue(Geo.yangtze.size >= 8)
+        assertTrue(Geo.han.size >= 3)
+        assertTrue(Geo.peaks.size >= 12)
     }
 
     @Test

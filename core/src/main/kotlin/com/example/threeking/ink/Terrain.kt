@@ -21,9 +21,9 @@ object TerrainField {
     var roads: List<Seg> = emptyList()
     var ports: List<Pair<Float, Float>> = emptyList()
 
-    private const val YELLOW_W = 0.010f
-    private const val YANGTZE_W = 0.013f
-    private const val HAN_W = 0.006f
+    private const val YELLOW_W = 0.012f
+    private const val YANGTZE_W = 0.014f
+    private const val HAN_W = 0.008f
 
     fun terrainAt(x: Float, y: Float): Terrain {
         if (!Geo.landAt(x, y)) return Terrain.SEA
