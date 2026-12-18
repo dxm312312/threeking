@@ -178,21 +178,6 @@ object FieldRules {
         }
     }
 
-    /** 单挑不加成。作战部队两支邻格敌军 ×1.5，三支及以上 ×2。后勤有一支邻格敌军就是 ×2。 */
-    fun scaleReceived(loss: Int, supply: Boolean, enemies: Int): Int = when {
-        supply -> if (enemies >= 1) loss * 2 else loss
-        enemies >= 3 -> loss * 2
-        enemies == 2 -> loss * 3 / 2
-        else -> loss
-    }
-
-    fun surroundCount(state: FieldState, band: Band): Int {
-        return state.bands.count { other ->
-            other.id != band.id && other.forceId != band.forceId && (other.soldiers > 0 || other.supply) &&
-                hexDist(band.q, band.r, other.q, other.r) == 1
-        }
-    }
-
     /** 敌军有将领的部队周围 4 格。后勤不产生范围。从外面走进去就停在那一格，己方部队不算。 */
     fun inInfluence(state: FieldState, mover: Band, hex: Hex): Boolean {
         return state.bands.any { other ->
@@ -644,7 +629,7 @@ object FieldRules {
             named?.lead ?: 0, atkLeader?.lead ?: 0,
             combatKit(named), combatKit(atkLeader),
         )
-        val counter = scaleReceived(back.first * 5 / 10, false, surroundCount(state, atk))
+        val counter = (back.first * 5 / 10)
             .coerceAtLeast(10)
             .coerceAtMost((atk.soldiers / 3).coerceAtLeast(1))
         lines += "${sideName(state, foe)}反击，减兵 $counter。"
@@ -694,19 +679,15 @@ object FieldRules {
             atkLeader?.lead ?: 0, defLeaderLead,
             combatKit(atkLeader), combatKit(named),
         )
-        val defLoss = scaleReceived(rawDef, foe.supply, surroundCount(state, foe)).coerceAtMost(foe.soldiers)
+        val defLoss = rawDef.coerceAtMost(foe.soldiers)
         val side = if (city && foe.siteId != null) wallSide(state, foe.siteId, Hex(band.q, band.r), atlas) else null
         val standing = side != null && (state.stocks[foe.siteId]?.walls?.getOrNull(side) ?: 0) > 0
-        val atkLoss = CityWorks.covered(
-            scaleReceived(rawAtk, band.supply, surroundCount(state, band)).coerceAtMost(band.soldiers / 2),
-            standing,
-        )
+        val atkLoss = CityWorks.covered(rawAtk.coerceAtMost(band.soldiers / 2), standing)
         var current = state.markActed(band.id)
         if (tactic == Tactic.CHARGE) current = current.edit(band.id) { it.copy(morale = it.morale - 20) }
         val atkName = sideName(current, band)
         val lines = ArrayList<String>()
         if (named != null) lines += "点名${named.name}，减兵 $defLoss。" else lines += "减兵 $defLoss。"
-        if (surroundCount(state, foe) >= 2) lines += "被围。"
         if (tactic == Tactic.CHARGE) lines += "冲锋。"
         current = current.edit(foe.id) { it.copy(soldiers = (it.soldiers - defLoss).coerceAtLeast(0), morale = (it.morale - 8).coerceAtLeast(0)) }
         current = current.edit(band.id) { it.copy(soldiers = (it.soldiers - atkLoss).coerceAtLeast(0)) }
@@ -760,7 +741,7 @@ object FieldRules {
                 atkLead,
             )
             val counter = CityWorks.covered(
-                scaleReceived(back.first * 5 / 10, false, surroundCount(current, atkNow))
+                (back.first * 5 / 10)
                     .coerceAtLeast(10)
                     .coerceAtMost((atkNow.soldiers / 3).coerceAtLeast(1)),
                 standing,

@@ -43,13 +43,7 @@ class FieldBattleTest {
     }
 
     @Test
-    fun surroundedBandsTakeMoreDamageAndADuelDoesNot() {
-        assertEquals(80, FieldRules.scaleReceived(80, false, 1))
-        assertEquals(120, FieldRules.scaleReceived(80, false, 2))
-        assertEquals(160, FieldRules.scaleReceived(80, false, 3))
-        assertEquals(80, FieldRules.scaleReceived(80, true, 0))
-        assertEquals(160, FieldRules.scaleReceived(80, true, 1))
-
+    fun flankingDoesNotChangeTheSoldierLoss() {
         val cells = mapOf(
             Hex(0, 0) to Terrain.PLAIN,
             Hex(1, 0) to Terrain.PLAIN,
@@ -63,37 +57,30 @@ class FieldBattleTest {
         val people = arrayOf(fighter("yan", "颜良", war = 70), fighter("cao", "曹操", war = 70), fighter("xia", "夏侯惇", war = 70))
         val lone = FieldRules.strike(arena(listOf(self, foe), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
         val loneLeft = lone.bands.first { it.id == "foe" }.soldiers
-        val loss = 8000 - loneLeft
-        assertTrue(loss > 40)
+        assertTrue(8000 - loneLeft > 40)
         assertTrue(lone.log.none { "被围" in it })
-        assertEquals(1, lone.bands.first { it.id == "foe" }.q)
 
         val flank = band("flank", "cao", 2, 0, TroopKind.SPEAR, soldiers = 500, leader = "xia")
         val two = FieldRules.strike(arena(listOf(self, foe, flank), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
-        assertEquals(8000 - loss * 3 / 2, two.bands.first { it.id == "foe" }.soldiers)
+        assertEquals(loneLeft, two.bands.first { it.id == "foe" }.soldiers)
         assertEquals(lone.bands.first { it.id == "self" }.soldiers, two.bands.first { it.id == "self" }.soldiers)
-        assertTrue(two.log.any { "被围" in it })
-        assertEquals(1, two.bands.first { it.id == "foe" }.q)
+        assertTrue(two.log.none { "被围" in it })
 
         val third = band("third", "cao", 1, 1, TroopKind.SPEAR, soldiers = 500, leader = "xia")
         val three = FieldRules.strike(arena(listOf(self, foe, flank, third), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
-        assertEquals(8000 - loss * 2, three.bands.first { it.id == "foe" }.soldiers)
-        assertEquals(1, three.bands.first { it.id == "foe" }.q)
+        assertEquals(loneLeft, three.bands.first { it.id == "foe" }.soldiers)
+        assertEquals(lone.bands.first { it.id == "self" }.soldiers, three.bands.first { it.id == "self" }.soldiers)
 
         val far = band("far", "yuan", 2, 0, TroopKind.SPEAR, soldiers = 8000, leader = "yan")
         val bow = band("bow", "cao", 0, 0, TroopKind.BOW, soldiers = 1000, leader = "cao")
         val shot = FieldRules.strike(arena(listOf(bow, far), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
         val shotLeft = shot.bands.first { it.id == "far" }.soldiers
         assertTrue(shotLeft < 8000)
-        assertTrue(shot.log.none { "被围" in it })
         val beside = band("beside", "cao", 1, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia")
-        val stillOne = FieldRules.strike(arena(listOf(bow, far, beside), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
-        assertEquals(shotLeft, stillOne.bands.first { it.id == "far" }.soldiers)
-        assertTrue(stillOne.log.none { "被围" in it })
         val other = band("other", "cao", 3, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia")
         val bowFlank = FieldRules.strike(arena(listOf(bow, far, beside, other), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
-        assertEquals(8000 - (8000 - shotLeft) * 3 / 2, bowFlank.bands.first { it.id == "far" }.soldiers)
-        assertTrue(bowFlank.log.any { "被围" in it })
+        assertEquals(shotLeft, bowFlank.bands.first { it.id == "far" }.soldiers)
+        assertEquals(shot.bands.first { it.id == "bow" }.soldiers, bowFlank.bands.first { it.id == "bow" }.soldiers)
     }
 
     @Test
