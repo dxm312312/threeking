@@ -11,4 +11,14 @@
 
 OpenGameArt 和 itch.io 的授权不统一。同一站上有 CC0，也有 CC-BY、自定义条款和付费包。下之前打开具体作品页，以页面上写的许可证为准。看不清就不要下。
 
-当前城墙图是仓库里的 `assets/map/wall.png`：一条带垛口的石墙。没有找到许可写明、又能看成中式城墙的图，所以没有用外来城楼或欧洲城堡。城贴在东、南、西、北四面，关隘一道横在主路上，港没有墙。
+当前城墙图是仓库里的 `assets/map/wall.png`：一条带垛口的石墙。没有找到许可写明、又能看成中式城墙的图，所以没有用外来城楼或欧洲城堡。城墙贴在东、南、西、北四面的外沿，关隘一道横在主路上，港没有墙。
+
+城池中心的标记是项目自绘的 `assets/map/city.png`：一座平涂厅堂，比所在格子窄，和四面城墙分开，中间留出空地。势力颜色只画在厅堂右上的小旗上。关隘和港口不用这张图。
+
+找城池图标时看过这些 CC0 包，都没有用：
+
+- Kenney《Roguelike Modern City》：https://opengameart.org/content/roguelike-modern-city-pack 现代街道和楼块。
+- Kenney《RPG Urban Pack》：https://opengameart.org/content/rpg-urban-pack 同样是现代城市。
+- Kenney《Isometric City》和《Isometric Buildings》：https://kenney.nl/assets/isometric-city 等距楼，不是这张方格地图的画法。
+
+这些是现代城或等距积木，放进方格策略图会对不上，也不是要避开的欧洲城堡包。没有用《三国志》原画，也没有用水墨印章。

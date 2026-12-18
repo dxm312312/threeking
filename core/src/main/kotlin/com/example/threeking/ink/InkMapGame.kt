@@ -39,6 +39,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var titleFont: BitmapFont
     private val textures = HashMap<InkStyle, Texture>()
     private lateinit var wallTexture: Texture
+    private lateinit var cityTexture: Texture
 
     private var style = InkStyle.WASH
     private var showHex = true
@@ -93,6 +94,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes = ShapeRenderer()
         wallTexture = Texture(Gdx.files.internal("map/wall.png"))
         wallTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+        cityTexture = Texture(Gdx.files.internal("map/city.png"))
+        cityTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
         shotDir = shotDirectory(args)
         sites = SiteIO.parse(Gdx.files.internal("map/sites.json").readString("UTF-8"))
         byId = sites.associateBy { it.id }
@@ -170,6 +173,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         titleFont.dispose()
         textures.values.forEach { it.dispose() }
         wallTexture.dispose()
+        cityTexture.dispose()
     }
 
     private fun bakeSync() {
@@ -325,7 +329,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.projectionMatrix = camera.combined
         batch.begin()
         paintWalls()
+        paintCityMarks()
         batch.end()
+        shapes.projectionMatrix = camera.combined
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        paintCityBanners()
+        shapes.end()
 
         val sw = Gdx.graphics.width.toFloat()
         val sh = Gdx.graphics.height.toFloat()
@@ -556,8 +565,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
-            val scale = if (site.kind == SiteKind.CITY && site.tier <= 1) 1.35f else 1f
-            drawSiteIcon(site.kind, cell.x, worldY(cell.y), grid.size * scale, tint)
+            if (site.kind == SiteKind.CITY) continue
+            drawSiteIcon(site.kind, cell.x, worldY(cell.y), grid.size, tint)
         }
     }
 
@@ -591,22 +600,41 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         when (kind) {
             SiteKind.PASS -> drawPassIcon(cx, cy, s, tint)
             SiteKind.PORT -> drawPortIcon(cx, cy, s, tint)
-            SiteKind.CITY -> drawCityIcon(cx, cy, s, tint)
+            SiteKind.CITY -> Unit
         }
     }
 
-    private fun drawCityIcon(cx: Float, cy: Float, s: Float, tint: Color) {
-        val wall = Color(0.36f, 0.33f, 0.28f, 1f)
-        val roof = Color(0.20f, 0.18f, 0.16f, 1f)
-        shapes.color = wall
-        shapes.rect(cx - s * 0.42f, cy - s * 0.28f, s * 0.84f, s * 0.46f)
-        shapes.color = Color(0.93f, 0.90f, 0.82f, 1f)
-        shapes.rect(cx - s * 0.10f, cy - s * 0.28f, s * 0.20f, s * 0.22f)
-        shapes.color = roof
-        shapes.triangle(cx - s * 0.50f, cy + s * 0.12f, cx + s * 0.50f, cy + s * 0.12f, cx, cy + s * 0.48f)
-        shapes.rect(cx + s * 0.16f, cy + s * 0.10f, s * 0.035f, s * 0.34f)
-        shapes.color = tint
-        shapes.rect(cx + s * 0.19f, cy + s * 0.24f, s * 0.22f, s * 0.14f)
+    /** 厅堂比城心格子窄，四面城墙贴在外沿，两者中间留出空地。 */
+    private fun citySpan(site: Site): Float = grid.size * if (site.tier <= 1) 0.56f else 0.46f
+
+    private fun paintCityMarks() {
+        val ground = atlas ?: return
+        batch.color = Color.WHITE
+        for (site in sites) {
+            if (site.kind != SiteKind.CITY) continue
+            val center = ground.hexOf(site.id) ?: continue
+            val cell = grid.at(center.q, center.r) ?: continue
+            val span = citySpan(site)
+            batch.draw(cityTexture, cell.x - span / 2f, worldY(cell.y) - span / 2f, span, span)
+        }
+    }
+
+    private fun paintCityBanners() {
+        val ground = atlas ?: return
+        for (site in sites) {
+            if (site.kind != SiteKind.CITY) continue
+            val center = ground.hexOf(site.id) ?: continue
+            val cell = grid.at(center.q, center.r) ?: continue
+            val span = citySpan(site)
+            val cx = cell.x
+            val cy = worldY(cell.y)
+            shapes.color = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
+            val w = span * (16f / 96f)
+            val h = span * (22f / 96f)
+            val x = cx - span / 2f + span * (62f / 96f)
+            val y = cy + span / 2f - span * (36f / 96f)
+            shapes.rect(x, y, w, h)
+        }
     }
 
     private fun drawPassIcon(cx: Float, cy: Float, s: Float, tint: Color) {
