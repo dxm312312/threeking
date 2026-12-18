@@ -48,6 +48,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var selectedSite: Site? = null
     private var menuSiteId: String? = null
     private var cityMenu: String? = null
+    private var wagonPick = WagonPick.NONE
+    private var wagonLabor = 0
+    private var wagonLeader: String? = null
     private var inspected = false
     private var commandOpen = false
     private var selectedTerrain = Terrain.PLAIN
@@ -796,8 +799,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val place = band.siteId?.let { byId[it]?.name }?.let { name -> if (band.inside) "在$name" else name }
             ?: "${band.q},${band.r}"
         if (band.supply) {
+            val who = band.leaderId?.let { state.fighters[it]?.name } ?: "无"
             return listOf(
+                "民夫 ${band.laborers}",
+                "兵马 ${band.escorts}",
                 "粮草 ${band.food}",
+                "将领 $who",
                 "位置 $place",
             )
         }
@@ -1071,6 +1078,89 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         return lines.fold(state) { acc, line -> acc.copy(log = (acc.log + line).takeLast(18)) }
     }
 
+    private enum class WagonPick { NONE, LABOR, LEADER, ESCORT }
+
+    private fun beginWagon() {
+        val state = campaign ?: return
+        val site = selectedSite
+        if (site == null) {
+            campaign = state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+            return
+        }
+        val population = state.stocks[site.id]?.population ?: 0
+        if (population < 1) {
+            wagonPick = WagonPick.NONE
+            campaign = state.copy(log = (state.log + "城里没有民夫。").takeLast(18))
+            return
+        }
+        wagonLabor = 0
+        wagonLeader = null
+        wagonPick = WagonPick.LABOR
+        cityMenu = "menu-war"
+    }
+
+    private fun pressWagon(id: String) {
+        val state = campaign ?: return
+        val map = atlas ?: return
+        val site = selectedSite ?: return
+        when {
+            id.startsWith("labor-") -> {
+                wagonLabor = id.removePrefix("labor-").toIntOrNull() ?: return
+                if (cityOfficers(state, site.id).isEmpty()) sendWagon(state, map, site.id, wagonLabor, null, 0)
+                else wagonPick = WagonPick.LEADER
+            }
+            id == "leader-none" -> sendWagon(state, map, site.id, wagonLabor, null, 0)
+            id.startsWith("leader-") -> {
+                wagonLeader = id.removePrefix("leader-")
+                val soldiers = state.stocks[site.id]?.soldiers ?: 0
+                if (soldiers <= 0) sendWagon(state, map, site.id, wagonLabor, wagonLeader, 0)
+                else wagonPick = WagonPick.ESCORT
+            }
+            id.startsWith("escort-") -> {
+                val escorts = id.removePrefix("escort-").toIntOrNull() ?: return
+                sendWagon(state, map, site.id, wagonLabor, wagonLeader, escorts)
+            }
+        }
+    }
+
+    private fun sendWagon(state: FieldState, map: Atlas, siteId: String, laborers: Int, leaderId: String?, escorts: Int) {
+        wagonPick = WagonPick.NONE
+        wagonLeader = null
+        cityMenu = null
+        campaign = FieldRules.dispatchSupply(state, siteId, map, laborers, leaderId, escorts)
+        refreshReach()
+    }
+
+    private fun cityOfficers(state: FieldState, siteId: String): List<Pair<String, String>> {
+        return state.bands
+            .filter { it.inside && it.siteId == siteId && it.forceId == state.humanId }
+            .flatMap { it.members() }
+            .distinct()
+            .mapNotNull { id -> state.fighters[id]?.let { fighter -> id to fighter.name } }
+    }
+
+    private fun wagonCommands(state: FieldState, siteId: String): List<Pair<String, String>> {
+        val stock = state.stocks[siteId]
+        return when (wagonPick) {
+            WagonPick.LABOR -> headChoices(stock?.population ?: 0).map { amount -> "labor-$amount" to "民夫$amount" }
+            WagonPick.LEADER -> listOf("leader-none" to "不带将") + cityOfficers(state, siteId).map { (id, name) -> "leader-$id" to name }
+            WagonPick.ESCORT -> listOf("escort-0" to "不带兵") + headChoices(stock?.soldiers ?: 0).map { amount -> "escort-$amount" to "兵马$amount" }
+            WagonPick.NONE -> emptyList()
+        }
+    }
+
+    private fun headChoices(total: Int): List<Int> {
+        if (total <= 0) return emptyList()
+        val values = ArrayList<Int>()
+        var amount = 1000
+        while (amount < total) {
+            values += amount
+            amount += 1000
+        }
+        values += total
+        return values
+    }
+
     private fun pressBattle(id: String) {
         val state = campaign ?: return
         val map = atlas ?: return
@@ -1080,11 +1170,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
                 else FieldRules.deploy(state, site.id, map)
             }
-            "wagon" -> {
-                val site = selectedSite
-                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
-                else FieldRules.dispatchSupply(state, site.id, map)
-            }
+            "wagon" -> beginWagon()
             "drop" -> {
                 val site = selectedSite
                 campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
@@ -1219,6 +1305,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         selectedBandId = null
         menuSiteId = null
         cityMenu = null
+        wagonPick = WagonPick.NONE
         namedOfficer = null
         inspected = false
         commandOpen = false
@@ -1230,7 +1317,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun press(id: String) {
         if (id.startsWith("menu-")) {
+            if (id != "menu-war" || cityMenu == "menu-war") wagonPick = WagonPick.NONE
             cityMenu = if (cityMenu == id) null else id
+            layoutButtons()
+            return
+        }
+        if (id.startsWith("labor-") || id.startsWith("leader-") || id.startsWith("escort-")) {
+            pressWagon(id)
             layoutButtons()
             return
         }
@@ -1254,6 +1347,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 hasPick = false
                 menuSiteId = null
                 cityMenu = null
+                wagonPick = WagonPick.NONE
                 refreshReach()
             }
             "march", "name", "charge", "sway", "turn",
@@ -1283,6 +1377,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         hasPick = true
         menuSiteId = null
         cityMenu = null
+        wagonPick = WagonPick.NONE
         refreshReach()
         lookAt(site)
         layoutButtons()
@@ -1321,11 +1416,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         commandOpen = ownCity(site)
         refreshReach()
         if (ownCity(site)) {
-            if (menuSiteId != site.id) cityMenu = null
+            if (menuSiteId != site.id) {
+                cityMenu = null
+                wagonPick = WagonPick.NONE
+            }
             menuSiteId = site.id
         } else {
             menuSiteId = null
             cityMenu = null
+            wagonPick = WagonPick.NONE
         }
     }
 
@@ -1339,9 +1438,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val showCity = commandOpen && site != null && site.id == menuSiteId && ownCity(site)
         if (ownOfficer) {
             if (cityMenu != null && cityMenu != "menu-battle") cityMenu = null
+            wagonPick = WagonPick.NONE
         } else if (!showCity || cityMenu == "menu-battle") {
             cityMenu = null
+            wagonPick = WagonPick.NONE
         }
+        if (wagonPick != WagonPick.NONE && showCity) cityMenu = "menu-war"
         val heading = when {
             band != null && band.supply -> "后勤"
             band != null && state != null -> officerName(state, band)
@@ -1366,6 +1468,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             unitTitle = if (ownOfficer) heading else null,
             info = info,
             infoTitle = if (!showCity && !ownOfficer) heading else null,
+            warCommands = if (showCity && wagonPick != WagonPick.NONE && state != null && site != null) {
+                wagonCommands(state, site.id)
+            } else null,
         )
     }
 

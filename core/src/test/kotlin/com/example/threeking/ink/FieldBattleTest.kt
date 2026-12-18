@@ -32,7 +32,8 @@ class FieldBattleTest {
     fun enemyZoneStopsThePathButNotTheFirstStep() {
         val cells = (0..8).associate { Hex(it, 0) to Terrain.ROAD }
         val atlas = FlatAtlas(cells)
-        val foe = band("foe", "yuan", 4, 0, TroopKind.SPEAR, soldiers = 1000)
+        // 这支敌军没有将领，不划势力范围，只测贴身控制区。
+        val foe = band("foe", "yuan", 4, 0, TroopKind.SPEAR, soldiers = 1000).copy(leaderId = null)
         val self = band("self", "cao", 1, 0, TroopKind.CAVALRY, soldiers = 1000)
         val state = arena(listOf(self, foe))
         val reach = FieldRules.reachable(state, self, atlas)
@@ -96,42 +97,66 @@ class FieldBattleTest {
     }
 
     @Test
-    fun enteringOrLeavingALeadersReachCostsOneExtraStep() {
+    fun enteringEnemyInfluenceStopsTheRestOfTheTurn() {
         val cells = HashMap((0..12).associate { Hex(it, 0) to Terrain.ROAD })
         val atlas = FlatAtlas(cells)
         val mover = band("m", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
         val open = FieldRules.reachable(arena(listOf(mover)), mover, atlas)
         assertEquals(6, open[Hex(6, 0)])
+        assertEquals(7, open[Hex(7, 0)])
 
         val lord = band("e", "yuan", 10, 0, TroopKind.SPEAR, soldiers = 1000, leader = "yan")
         val zoned = FieldRules.reachable(arena(listOf(mover, lord)), mover, atlas)
         assertEquals(4, zoned[Hex(4, 0)])
         assertEquals(5, zoned[Hex(5, 0)])
-        assertEquals(7, zoned[Hex(6, 0)])
-        assertEquals(8, zoned[Hex(7, 0)])
+        assertEquals(6, zoned[Hex(6, 0)])
+        assertFalse(Hex(7, 0) in zoned)
 
         cells[Hex(10, 1)] = Terrain.ROAD
         val second = band("e2", "yuan", 10, 1, TroopKind.SPEAR, soldiers = 1000, leader = "wen")
         val overlapped = FieldRules.reachable(arena(listOf(mover, lord, second)), mover, FlatAtlas(cells))
-        assertEquals(7, overlapped[Hex(6, 0)])
+        assertEquals(6, overlapped[Hex(6, 0)])
+        assertFalse(Hex(7, 0) in overlapped)
 
         val friend = band("f", "cao", 10, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
-        assertEquals(6, FieldRules.reachable(arena(listOf(mover, friend)), mover, atlas)[Hex(6, 0)])
+        val friendly = FieldRules.reachable(arena(listOf(mover, friend)), mover, atlas)
+        assertEquals(6, friendly[Hex(6, 0)])
+        assertEquals(7, friendly[Hex(7, 0)])
 
         val cart = lord.copy(id = "cart", soldiers = 0, food = 100, leaderId = null, supply = true)
-        assertEquals(6, FieldRules.reachable(arena(listOf(mover, cart)), mover, atlas)[Hex(6, 0)])
+        val pastCart = FieldRules.reachable(arena(listOf(mover, cart)), mover, atlas)
+        assertEquals(6, pastCart[Hex(6, 0)])
+        assertEquals(7, pastCart[Hex(7, 0)])
+        val ledCart = cart.copy(id = "led", leaderId = "yan", laborers = 100, escorts = 100)
+        assertEquals(7, FieldRules.reachable(arena(listOf(mover, ledCart)), mover, atlas)[Hex(7, 0)])
         val mob = lord.copy(id = "mob", leaderId = null)
-        assertEquals(6, FieldRules.reachable(arena(listOf(mover, mob)), mover, atlas)[Hex(6, 0)])
+        assertEquals(7, FieldRules.reachable(arena(listOf(mover, mob)), mover, atlas)[Hex(7, 0)])
 
-        val wagon = mover.copy(id = "wagon", soldiers = 0, food = 40, leaderId = null, supply = true)
+        val wagon = mover.copy(id = "wagon", soldiers = 0, food = 40, leaderId = null, supply = true, laborers = 40)
         val cartReach = FieldRules.reachable(arena(listOf(wagon, lord)), wagon, atlas)
         assertEquals(5, cartReach[Hex(5, 0)])
-        assertFalse(Hex(6, 0) in cartReach)
+        assertEquals(6, cartReach[Hex(6, 0)])
+        assertFalse(Hex(7, 0) in cartReach)
 
         val inside = mover.copy(q = 8)
         val leaving = FieldRules.reachable(arena(listOf(inside, lord)), inside, atlas)
-        assertEquals(4, leaving[Hex(5, 0)])
+        assertEquals(3, leaving[Hex(5, 0)])
         assertEquals(3, FieldRules.reachable(arena(listOf(inside)), inside, atlas)[Hex(5, 0)])
+    }
+
+    @Test
+    fun aUnitThatCannotLeaveInfluenceMayMoveOnlyOneHex() {
+        val forest = (0..6).associate { Hex(it, 0) to Terrain.FOREST }
+        val lord = band("e", "yuan", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "yan")
+        val trapped = band("m", "cao", 1, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val stuck = FieldRules.reachable(arena(listOf(trapped, lord)), trapped, FlatAtlas(forest))
+        assertEquals(setOf(Hex(2, 0)), stuck.keys)
+
+        val plains = (0..8).associate { Hex(it, 0) to Terrain.PLAIN }
+        val heavy = trapped.copy(id = "wagon", q = 2, soldiers = 0, food = 10, leaderId = null, supply = true)
+        val crawl = FieldRules.reachable(arena(listOf(heavy, lord)), heavy, FlatAtlas(plains))
+        assertEquals(setOf(Hex(1, 0), Hex(3, 0)), crawl.keys)
+        assertTrue(crawl.values.all { it > SupplyMarch.movePoints(heavy.laborers, heavy.escorts, heavy.food) })
     }
 
     @Test
@@ -607,7 +632,58 @@ class FieldBattleTest {
         assertEquals(5, TroopMark.slots(10).maxOf { it.first } + 1)
         val cart = band("cart", "cao", 1, 0, TroopKind.SWORD, soldiers = 0).copy(supply = true, food = 8000)
         assertEquals(1, TroopMark.marks(cart))
+        assertEquals(2, TroopMark.marks(cart.copy(laborers = 2500)))
+        assertEquals(2, TroopMark.marks(cart.copy(laborers = 1000, escorts = 1800)))
         assertEquals(5, TroopMark.marks(cart.copy(supply = false, soldiers = 5000, food = 8000)))
+    }
+
+    @Test
+    fun overloadedGrainCutsSupplyMovementByTheCarryRatio() {
+        val people = 1000
+        val food = people * SupplyMarch.FOOD_PER_HEAD * 2
+        assertEquals(SupplyMarch.MOVE / 2, SupplyMarch.movePoints(people, 0, food))
+        assertEquals(
+            SupplyMarch.MOVE * SupplyMarch.capacity(people, 0) / food,
+            SupplyMarch.movePoints(people, 0, food),
+        )
+        assertEquals(SupplyMarch.MOVE, SupplyMarch.movePoints(food, 0, food))
+        assertEquals(1, SupplyMarch.movePoints(0, 0, food))
+        assertEquals(1, SupplyMarch.FOOD_PER_HEAD)
+    }
+
+    @Test
+    fun dispatchTakesLaborersFromPopulationAndTroopsOnlyWithAGeneral() {
+        val cells = mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN)
+        val atlas = FlatAtlas(cells, mapOf(Hex(0, 0) to "xuchang"))
+        val home = band("g", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao", inside = true, siteId = "xuchang")
+        val state = arena(listOf(home)).withFighters(fighter("cao", "曹操")).copy(
+            holds = mapOf("xuchang" to Hold("xuchang", "许昌", "cao")),
+            stocks = mapOf("xuchang" to CityStock(food = 2000, population = 3500, soldiers = 1800)),
+        )
+        val noPeople = FieldRules.dispatchSupply(state, "xuchang", atlas, 0, null, 0)
+        assertTrue(noPeople.log.any { "民夫" in it })
+        val refused = FieldRules.dispatchSupply(state, "xuchang", atlas, 2500, null, 500)
+        assertTrue(refused.log.any { "不能带兵马" in it })
+        assertEquals(3500, refused.stocks.getValue("xuchang").population)
+        val sent = FieldRules.dispatchSupply(state, "xuchang", atlas, 2500, null, 0)
+        val cart = sent.bands.first { it.supply }
+        assertEquals(2500, cart.laborers)
+        assertEquals(0, cart.escorts)
+        assertEquals(0, cart.soldiers)
+        assertNull(cart.leaderId)
+        assertEquals(1000, sent.stocks.getValue("xuchang").population)
+        assertEquals(1800, sent.stocks.getValue("xuchang").soldiers)
+        assertEquals(2, TroopMark.marks(cart))
+        val led = FieldRules.dispatchSupply(state, "xuchang", atlas, 1000, "cao", 1800)
+        val wagon = led.bands.first { it.supply }
+        assertEquals("cao", wagon.leaderId)
+        assertEquals(1800, wagon.escorts)
+        assertEquals(1000, wagon.laborers)
+        assertEquals(0, wagon.soldiers)
+        assertEquals(0, led.stocks.getValue("xuchang").soldiers)
+        assertEquals(2500, led.stocks.getValue("xuchang").population)
+        assertNull(led.bands.first { it.id == "g" }.leaderId)
+        assertEquals(2, TroopMark.marks(wagon))
     }
 
     private fun band(

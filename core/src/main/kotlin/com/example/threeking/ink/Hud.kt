@@ -146,6 +146,7 @@ object Hud {
         }
         for ((_, label) in styleCommands) append(label)
         append("所属人口粮草金钱城墙设施守将兵力士气统率位置在无")
+        append("民夫兵马将领不带")
         append("0123456789")
         append("建安五年官渡")
     }
@@ -163,6 +164,7 @@ object Hud {
         unitTitle: String? = null,
         info: List<String> = emptyList(),
         infoTitle: String? = null,
+        warCommands: List<Pair<String, String>>? = null,
     ): HudScene {
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
         val scale = uiScale(screenH)
@@ -178,7 +180,7 @@ object Hud {
             return HudScene(buttons, panels, hint, null, null, null, scale, false)
         }
         val playing = playBar(
-            screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle,
+            screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle, warCommands,
         )
         buttons += playing.buttons
         panels += playing.panels
@@ -218,6 +220,7 @@ object Hud {
         unitTitle: String?,
         info: List<String>,
         infoTitle: String?,
+        warCommands: List<Pair<String, String>>?,
     ): PlayBar {
         val bh = buttonHeight(scale)
         val right = screenW - margin
@@ -236,9 +239,12 @@ object Hud {
         cursor += hintH
         val bar = HudRect(0f, 0f, screenW, cursor + 8f * scale)
         val panels = arrayListOf(bar)
+        val city = if (warCommands == null) cityGroups else cityGroups.map { group ->
+            if (group.id == "menu-war") group.copy(commands = warCommands) else group
+        }
         val groups = when {
             unitTitle != null -> battleGroups
-            !cityName.isNullOrBlank() -> cityGroups
+            !cityName.isNullOrBlank() -> city
             else -> emptyList()
         }
         val heading = unitTitle ?: cityName ?: infoTitle

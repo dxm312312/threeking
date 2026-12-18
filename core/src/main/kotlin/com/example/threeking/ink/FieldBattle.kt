@@ -20,14 +20,14 @@ enum class TroopKind(val label: String) {
 
 enum class Tactic { NORMAL, CHARGE }
 
-/** 一格里的出征小人和运粮车。出征和后勤都按兵力计，不按粮草。每满 1000 一个，不满 1000 仍是 1 个，最多 10 个。 */
+/** 一格里的出征小人和运粮车。出征按兵力，后勤按民夫加兵马，都不按粮草。每满 1000 一个，不满 1000 仍是 1 个，最多 10 个。 */
 object TroopMark {
     fun pieces(amount: Int): Int {
         if (amount < 1000) return 1
         return (amount / 1000).coerceAtMost(10)
     }
 
-    fun marks(band: Band): Int = pieces(band.soldiers)
+    fun marks(band: Band): Int = pieces(if (band.supply) band.laborers + band.escorts else band.soldiers)
 
     fun slots(count: Int): List<Pair<Int, Int>> {
         val n = count.coerceIn(1, 10)
@@ -48,6 +48,22 @@ object TroopMark {
             row++
         }
         return spots
+    }
+}
+
+/** 一名民夫或一兵负担 [FOOD_PER_HEAD] 份粮。粮草超出这个量，后勤移动力按容量比下降。 */
+object SupplyMarch {
+    const val FOOD_PER_HEAD = 1
+    const val MOVE = 6
+
+    fun capacity(laborers: Int, escorts: Int) = (laborers.coerceAtLeast(0) + escorts.coerceAtLeast(0)) * FOOD_PER_HEAD
+
+    fun movePoints(laborers: Int, escorts: Int, food: Int): Int {
+        val cap = capacity(laborers, escorts)
+        val load = food.coerceAtLeast(0)
+        if (load <= cap) return MOVE
+        if (cap <= 0) return 1
+        return (MOVE.toLong() * cap / load).toInt().coerceAtLeast(1)
     }
 }
 
@@ -105,6 +121,10 @@ data class Band(
     val supply: Boolean = false,
     val dry: Int = 0,
     val starving: Boolean = false,
+    /** 民夫。从城池人口扣除。 */
+    val laborers: Int = 0,
+    /** 跟后勤出动的兵马。没有将领时为 0，从城里的兵扣除。 */
+    val escorts: Int = 0,
 ) {
     fun members(): List<String> = listOfNotNull(leaderId) + deputyIds
 
@@ -158,7 +178,7 @@ object FieldRules {
         }
     }
 
-    /** 有将领的部队周围 4 格。后勤不产生范围，重叠只算在里面或不在。 */
+    /** 敌军有将领的部队周围 4 格。后勤不产生范围。从外面走进去就停在那一格，己方部队不算。 */
     fun inInfluence(state: FieldState, mover: Band, hex: Hex): Boolean {
         return state.bands.any { other ->
             other.forceId != mover.forceId && !other.supply && other.leaderId != null && other.soldiers > 0 &&
@@ -262,7 +282,14 @@ object FieldRules {
 
     fun reachable(state: FieldState, band: Band, atlas: Atlas): Map<Hex, Int> {
         if (band.moved || band.acted || band.inside) return emptyMap()
-        val budget = if (band.supply) 6 else movePoints(band.kind)
+        val budget = if (band.supply) SupplyMarch.movePoints(band.laborers, band.escorts, band.food) else movePoints(band.kind)
+        val start = Hex(band.q, band.r)
+        if (inInfluence(state, band, start) && !canLeaveInfluence(state, band, atlas, budget)) return oneHex(state, band, atlas)
+        return spread(state, band, atlas, budget, stopOnEntry = true)
+    }
+
+    /** 本旬从势力范围外走进去之后就停住。已经在里面时，走得出去就按正常移动力，走不出只能动一格。 */
+    private fun spread(state: FieldState, band: Band, atlas: Atlas, budget: Int, stopOnEntry: Boolean): Map<Hex, Int> {
         val best = HashMap<Hex, Int>()
         val queue = ArrayDeque<Hex>()
         val start = Hex(band.q, band.r)
@@ -275,18 +302,33 @@ object FieldRules {
             for (next in atlas.neighbors(here.q, here.r)) {
                 val terrain = atlas.terrain(next.q, next.r) ?: continue
                 val cost = stepCost(terrain, band.kind) ?: continue
-                val cross = if (inInfluence(state, band, here) != inInfluence(state, band, next)) 1 else 0
-                val total = spent + cost + cross
+                val total = spent + cost
                 if (total > budget) continue
                 if (blocked(state, band, next, atlas)) continue
                 val known = best[next]
                 if (known != null && known <= total) continue
                 best[next] = total
-                queue.add(next)
+                val entered = stopOnEntry && !inInfluence(state, band, here) && inInfluence(state, band, next)
+                if (!entered) queue.add(next)
             }
         }
         best.remove(start)
         return best
+    }
+
+    private fun canLeaveInfluence(state: FieldState, band: Band, atlas: Atlas, budget: Int): Boolean {
+        return spread(state, band, atlas, budget, stopOnEntry = false).keys.any { !inInfluence(state, band, it) }
+    }
+
+    private fun oneHex(state: FieldState, band: Band, atlas: Atlas): Map<Hex, Int> {
+        val out = HashMap<Hex, Int>()
+        for (next in atlas.neighbors(band.q, band.r)) {
+            val terrain = atlas.terrain(next.q, next.r) ?: continue
+            val cost = stepCost(terrain, band.kind) ?: continue
+            if (blocked(state, band, next, atlas)) continue
+            out[next] = cost
+        }
+        return out
     }
 
     fun move(state: FieldState, bandId: String, q: Int, r: Int, atlas: Atlas, byAi: Boolean = false): FieldState {
@@ -403,20 +445,41 @@ object FieldRules {
         return paid.say(line)
     }
 
-    fun dispatchSupply(state: FieldState, siteId: String, atlas: Atlas): FieldState {
+    fun dispatchSupply(
+        state: FieldState,
+        siteId: String,
+        atlas: Atlas,
+        laborers: Int,
+        leaderId: String?,
+        escorts: Int,
+    ): FieldState {
         val hold = state.holds[siteId] ?: return state.say("先点一座自己的城。")
         if (hold.forceId != state.humanId) return state.say("这不是自己的城。")
-        val stock = state.stocks[siteId] ?: return state.say("城里没有粮。")
+        val stock = state.stocks[siteId] ?: return state.say("城里没有人口。")
+        if (laborers <= 0) return state.say("要派民夫。")
+        if (laborers > stock.population) return state.say("人口不够。")
+        if (leaderId == null && escorts > 0) return state.say("没有将领，不能带兵马。")
+        val troops = if (leaderId == null) 0 else escorts.coerceAtLeast(0)
+        if (troops > stock.soldiers) return state.say("城里的兵不够。")
         if (stock.food <= 0) return state.say("城里没有粮。")
+        val home = if (leaderId == null) null else state.bands.find { it.inside && it.siteId == siteId && leaderId in it.members() }
+        if (leaderId != null && (home == null || home.forceId != state.humanId)) return state.say("这个将领不在城里。")
         val origin = atlas.hexOf(siteId) ?: return state.say("这座城不在格子上。")
         val spot = freeSupplyHex(state, origin, hold.forceId, atlas, null) ?: return state.say("城外没有空格。")
         val load = stock.food.coerceAtMost(2000)
-        val cart = supplyCart(state, hold.forceId, spot, load)
-        return state.copy(
-            bands = state.bands + cart,
-            stocks = state.stocks + (siteId to stock.copy(food = stock.food - load)),
-            rng = state.rng + 1,
-        ).say("${hold.name}拨出后勤，装粮 $load。")
+        val stripped = if (home == null || leaderId == null) state else state.put(home.without(leaderId))
+        val cart = supplyCart(stripped, hold.forceId, spot, load, laborers, leaderId, troops)
+        val who = leaderId?.let { stripped.fighters[it]?.name }
+        val lead = if (who == null) "" else "由${who}带领，"
+        return stripped.copy(
+            bands = stripped.bands + cart,
+            stocks = stripped.stocks + (siteId to stock.copy(
+                food = stock.food - load,
+                population = stock.population - laborers,
+                soldiers = stock.soldiers - troops,
+            )),
+            rng = stripped.rng + 1,
+        ).say("${hold.name}拨出后勤，${lead}民夫 $laborers，兵马 $troops，装粮 $load。")
     }
 
     fun persuade(state: FieldState, fighterId: String, persuaderId: String? = null): FieldState {
@@ -947,12 +1010,20 @@ object FieldRules {
         return state.bands.any { it.inside && it.siteId == site && it.forceId != forceId && it.soldiers > 0 }
     }
 
-    private fun supplyCart(state: FieldState, forceId: String, hex: Hex, food: Int) = Band(
+    private fun supplyCart(
+        state: FieldState,
+        forceId: String,
+        hex: Hex,
+        food: Int,
+        laborers: Int = 0,
+        leaderId: String? = null,
+        escorts: Int = 0,
+    ) = Band(
         id = "s${state.rng}",
         forceId = forceId,
         q = hex.q,
         r = hex.r,
-        leaderId = null,
+        leaderId = leaderId,
         deputyIds = emptyList(),
         kind = TroopKind.SWORD,
         soldiers = 0,
@@ -961,6 +1032,8 @@ object FieldRules {
         siteId = null,
         inside = false,
         supply = true,
+        laborers = laborers,
+        escorts = if (leaderId == null) 0 else escorts,
     )
 
     private fun freeSupplyHex(state: FieldState, origin: Hex, forceId: String, atlas: Atlas, avoid: Hex?): Hex? {

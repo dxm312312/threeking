@@ -701,6 +701,7 @@ object Season {
             .put("kind", band.kind.name).put("soldiers", band.soldiers).put("morale", band.morale).put("food", band.food)
             .put("siteId", band.siteId).put("inside", band.inside).put("moved", band.moved).put("acted", band.acted)
             .put("supply", band.supply).put("dry", band.dry).put("starving", band.starving)
+            .put("laborers", band.laborers).put("escorts", band.escorts)
     }
 
     private fun bandFrom(item: JSONObject): Band {
@@ -723,6 +724,8 @@ object Season {
             supply = item.optBoolean("supply"),
             dry = item.optInt("dry"),
             starving = item.optBoolean("starving"),
+            laborers = item.optInt("laborers"),
+            escorts = item.optInt("escorts"),
         )
     }
 
