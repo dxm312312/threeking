@@ -38,7 +38,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var font: BitmapFont
     private lateinit var titleFont: BitmapFont
     private val textures = HashMap<InkStyle, Texture>()
-    private lateinit var wallTexture: Texture
+    private lateinit var passTexture: Texture
     private lateinit var cityTexture: Texture
 
     private var style = InkStyle.WASH
@@ -92,8 +92,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     override fun create() {
         batch = SpriteBatch()
         shapes = ShapeRenderer()
-        wallTexture = Texture(Gdx.files.internal("map/wall.png"))
-        wallTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+        passTexture = Texture(Gdx.files.internal("map/pass.png"))
+        passTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
         cityTexture = Texture(Gdx.files.internal("map/city.png"))
         cityTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
         shotDir = shotDirectory(args)
@@ -172,7 +172,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.dispose()
         titleFont.dispose()
         textures.values.forEach { it.dispose() }
-        wallTexture.dispose()
+        passTexture.dispose()
         cityTexture.dispose()
     }
 
@@ -281,7 +281,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         Gdx.gl.glLineWidth(1f)
         if (showHex) {
-            val hexAlpha = if (camera.zoom > 0.75f) 0.11f else 0.28f
+            val hexAlpha = if (camera.zoom > 0.75f) 0.055f else 0.10f
             shapes.color = Color(0.25f, 0.28f, 0.32f, hexAlpha)
             for (cell in grid.cells) square(cell.x, worldY(cell.y), grid.size * 0.48f)
         }
@@ -328,7 +328,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.end()
         batch.projectionMatrix = camera.combined
         batch.begin()
-        paintWalls()
+        paintPasses()
         paintCityMarks()
         batch.end()
         shapes.projectionMatrix = camera.combined
@@ -417,31 +417,45 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.draw(batch, layout, text.x, text.y)
     }
 
-    private fun paintWalls() {
+    private fun paintPasses() {
         val ground = atlas ?: return
-        val half = grid.size * 0.5f
-        val thick = grid.size * 0.30f
         for (site in sites) {
-            val count = CityWorks.wallCount(site.kind)
-            if (count == 0) continue
-            val cells = ground.footprint(site.id)
+            if (site.kind != SiteKind.PASS) continue
+            val center = ground.hexOf(site.id) ?: continue
+            val cell = grid.at(center.q, center.r) ?: continue
+            val road = roadDelta(site)
+            val edge = CityWorks.passEdge(road.first, road.second)
+            val rotation = if (edge == 4) -90f else 0f
+            val length = grid.size * 1.45f
+            val thick = length * passTexture.height / passTexture.width.toFloat()
             val stock = campaign?.stocks?.get(site.id)
             val max = (stock?.wallMax ?: CityWorks.wallMax(site.kind, site.tier)).coerceAtLeast(1)
-            val hp = stock?.walls ?: List(count) { max }
-            val road = if (count == 1) roadDelta(site) else 0f to 0f
-            for (face in CityWorks.faces(cells, count)) {
-                val cell = grid.at(face.q, face.r) ?: continue
-                val edge = if (count == 1) CityWorks.passEdge(road.first, road.second) else face.edge
-                val value = hp.getOrElse(face.side) { max }
-                val standing = value > 0
-                batch.color = if (standing) {
-                    val wear = 1f - value.toFloat() / max
-                    Color(1f, 1f - 0.38f * wear, 1f - 0.48f * wear, 1f)
-                } else {
-                    Color(1f, 0.35f, 0.30f, 0.55f)
-                }
-                stampWall(cell.x, worldY(cell.y), half, if (standing) thick else thick * 0.28f, edge)
+            val hp = stock?.walls?.firstOrNull() ?: max
+            val wear = 1f - hp.toFloat() / max
+            batch.color = if (hp > 0) {
+                Color(1f, 1f - 0.38f * wear, 1f - 0.48f * wear, 1f)
+            } else {
+                Color(1f, 0.35f, 0.30f, 0.55f)
             }
+            val drawThick = if (hp > 0) thick else thick * 0.45f
+            batch.draw(
+                passTexture,
+                cell.x - length / 2f,
+                worldY(cell.y) - drawThick / 2f,
+                length / 2f,
+                drawThick / 2f,
+                length,
+                drawThick,
+                1f,
+                1f,
+                rotation,
+                0,
+                0,
+                passTexture.width,
+                passTexture.height,
+                false,
+                false,
+            )
         }
         batch.color = Color.WHITE
     }
@@ -466,44 +480,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
         }
         return (bestB.x - bestA.x) to (bestB.y - bestA.y)
-    }
-
-    private fun stampWall(cx: Float, cy: Float, half: Float, thick: Float, edge: Int) {
-        val span = half * 2f
-        val rotation = when (edge) {
-            0, 4 -> -90f
-            1 -> 180f
-            2 -> 90f
-            else -> 0f
-        }
-        val centerX = when (edge) {
-            0 -> cx + half - thick / 2f
-            2 -> cx - half + thick / 2f
-            else -> cx
-        }
-        val centerY = when (edge) {
-            1 -> cy - half + thick / 2f
-            3 -> cy + half - thick / 2f
-            else -> cy
-        }
-        batch.draw(
-            wallTexture,
-            centerX - span / 2f,
-            centerY - thick / 2f,
-            span / 2f,
-            thick / 2f,
-            span,
-            thick,
-            1f,
-            1f,
-            rotation,
-            0,
-            0,
-            wallTexture.width,
-            wallTexture.height,
-            false,
-            false,
-        )
     }
 
     private fun drawWallLabels() {
@@ -565,7 +541,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
-            if (site.kind == SiteKind.CITY) continue
+            if (site.kind == SiteKind.CITY || site.kind == SiteKind.PASS) continue
             drawSiteIcon(site.kind, cell.x, worldY(cell.y), grid.size, tint)
         }
     }
@@ -598,56 +574,54 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun drawSiteIcon(kind: SiteKind, cx: Float, cy: Float, s: Float, tint: Color) {
         when (kind) {
-            SiteKind.PASS -> drawPassIcon(cx, cy, s, tint)
             SiteKind.PORT -> drawPortIcon(cx, cy, s, tint)
-            SiteKind.CITY -> Unit
+            SiteKind.CITY, SiteKind.PASS -> Unit
         }
     }
 
-    /** 厅堂比城心格子窄，四面城墙贴在外沿，两者中间留出空地。 */
-    private fun citySpan(site: Site): Float = grid.size * if (site.tier <= 1) 0.56f else 0.46f
+    /** 大城铺开占地，普通城同一座方城，只是更小。城墙画在图里，不再在外面另贴。 */
+    private fun cityWidth(site: Site): Float = grid.size * if (site.tier <= 1) 2.55f else 1.7f
 
     private fun paintCityMarks() {
         val ground = atlas ?: return
-        batch.color = Color.WHITE
+        val aspect = cityTexture.height / cityTexture.width.toFloat()
         for (site in sites) {
             if (site.kind != SiteKind.CITY) continue
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
-            val span = citySpan(site)
-            batch.draw(cityTexture, cell.x - span / 2f, worldY(cell.y) - span / 2f, span, span)
+            val width = cityWidth(site)
+            val height = width * aspect
+            val wear = cityWear(site)
+            batch.color = Color(1f, 1f - 0.22f * wear, 1f - 0.30f * wear, 1f)
+            batch.draw(cityTexture, cell.x - width / 2f, worldY(cell.y) - height / 2f, width, height)
         }
+        batch.color = Color.WHITE
+    }
+
+    private fun cityWear(site: Site): Float {
+        val stock = campaign?.stocks?.get(site.id) ?: return 0f
+        if (stock.walls.isEmpty() || stock.wallMax <= 0) return 0f
+        val left = stock.walls.sum().toFloat() / stock.walls.size
+        return (1f - left / stock.wallMax).coerceIn(0f, 1f)
     }
 
     private fun paintCityBanners() {
         val ground = atlas ?: return
+        val aspect = cityTexture.height / cityTexture.width.toFloat()
         for (site in sites) {
             if (site.kind != SiteKind.CITY) continue
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
-            val span = citySpan(site)
+            val width = cityWidth(site)
+            val height = width * aspect
             val cx = cell.x
             val cy = worldY(cell.y)
             shapes.color = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
-            val w = span * (16f / 96f)
-            val h = span * (22f / 96f)
-            val x = cx - span / 2f + span * (62f / 96f)
-            val y = cy + span / 2f - span * (36f / 96f)
-            shapes.rect(x, y, w, h)
+            val bw = width * 0.045f
+            val bh = height * 0.16f
+            shapes.rect(cx - width * 0.30f, cy + height * 0.16f, bw, bh)
+            shapes.rect(cx + width * 0.20f, cy + height * 0.20f, bw, bh)
         }
-    }
-
-    private fun drawPassIcon(cx: Float, cy: Float, s: Float, tint: Color) {
-        val rock = Color(0.42f, 0.40f, 0.36f, 1f)
-        shapes.color = rock
-        shapes.triangle(cx - s * 0.62f, cy - s * 0.16f, cx - s * 0.08f, cy - s * 0.16f, cx - s * 0.36f, cy + s * 0.46f)
-        shapes.triangle(cx + s * 0.08f, cy - s * 0.16f, cx + s * 0.62f, cy - s * 0.16f, cx + s * 0.36f, cy + s * 0.46f)
-        shapes.color = Color(0.28f, 0.26f, 0.22f, 1f)
-        shapes.rect(cx - s * 0.14f, cy - s * 0.28f, s * 0.28f, s * 0.36f)
-        shapes.color = Color(0.93f, 0.90f, 0.82f, 1f)
-        shapes.rect(cx - s * 0.06f, cy - s * 0.28f, s * 0.12f, s * 0.18f)
-        shapes.color = tint
-        shapes.rect(cx + s * 0.10f, cy + s * 0.02f, s * 0.14f, s * 0.10f)
     }
 
     private fun drawPortIcon(cx: Float, cy: Float, s: Float, tint: Color) {
