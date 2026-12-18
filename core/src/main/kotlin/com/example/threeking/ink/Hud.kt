@@ -2,8 +2,9 @@ package com.example.threeking.ink
 
 /**
  * 屏幕上的按钮和提示。坐标是像素，y 向上。
- * 点中自己的城后，右侧先出现父级一列；点开某个父级，才在左边展开它的子按钮。
- * 结束回合留在底栏，不跟这列挤在一起。底栏和按钮都是不透光的。
+ * 除结束回合外，命令都在右侧牌匾里：先见父级，点开才在左边展开子级。
+ * 城池只出内政、人才、军事。自己的将领才出战斗。结束回合单独留在左下。
+ * 底栏和牌匾都不透光。城池信息和将领信息分开放，不同时出现。
  */
 data class HudButton(
     val id: String,
@@ -44,6 +45,7 @@ data class HudScene(
     val logSlot: HudRect?,
     val scale: Float,
     val inPlay: Boolean,
+    val lines: List<HudText> = emptyList(),
 ) {
     companion object {
         val EMPTY = HudScene(emptyList(), emptyList(), null, null, null, null, 1f, false)
@@ -66,6 +68,8 @@ object Hud {
                 "build" to "设施",
                 "craft" to "工坊",
                 "haul" to "运输",
+                "save" to "存档",
+                "load" to "读档",
             ),
         ),
         CityGroup(
@@ -76,6 +80,8 @@ object Hud {
                 "explore" to "探索",
                 "employ" to "登用",
                 "envoy" to "外交",
+                "roster" to "名册",
+                "next" to "下一位",
             ),
         ),
         CityGroup(
@@ -92,14 +98,16 @@ object Hud {
         ),
     )
 
-    val fieldCommands = listOf(
-        "name" to "点名",
-        "charge" to "冲锋",
-        "sway" to "劝降",
-        "save" to "存档",
-        "load" to "读档",
-        "roster" to "名册",
-        "next" to "下一位",
+    val battleGroups = listOf(
+        CityGroup(
+            "menu-battle",
+            "战斗",
+            listOf(
+                "name" to "点名",
+                "charge" to "冲锋",
+                "sway" to "劝降",
+            ),
+        ),
     )
 
     val styleCommands = listOf(
@@ -108,7 +116,7 @@ object Hud {
     )
 
     fun playHint() =
-        "点中自己的城后，先点内政、人才或军事，再点里面的命令。点部队，再点格子移动。点敌军是交战。城内兵被清光才占城。点结束回合进入下一旬。"
+        "点中自己的城后，先点内政、人才或军事，再点里面的命令。点自己的部队后，先点战斗，再点里面的命令。点部队，再点格子移动。点敌军是交战。城内兵被清光才占城。点结束回合进入下一旬。"
 
     fun awaitHint() = "选一方势力。选完会对准主公所在的城。"
 
@@ -132,11 +140,12 @@ object Hud {
         append(turnLine(12, "你"))
         for (name in Names.force.values) append(turnLine(1, name))
         append(cityTitle("襄阳"))
-        for (group in cityGroups) {
+        for (group in cityGroups + battleGroups) {
             append(group.label)
             for ((_, label) in group.commands) append(label)
         }
-        for ((_, label) in fieldCommands + styleCommands) append(label)
+        for ((_, label) in styleCommands) append(label)
+        append("所属人口粮草金钱城墙设施守将兵力士气统率位置在无")
         append("0123456789")
         append("建安五年官渡")
     }
@@ -151,6 +160,9 @@ object Hud {
         forceName: String,
         seats: List<Pair<String, String>>,
         openMenu: String? = null,
+        unitTitle: String? = null,
+        info: List<String> = emptyList(),
+        infoTitle: String? = null,
     ): HudScene {
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
         val scale = uiScale(screenH)
@@ -165,7 +177,9 @@ object Hud {
             panels += HudRect(0f, 0f, screenW, hintH)
             return HudScene(buttons, panels, hint, null, null, null, scale, false)
         }
-        val playing = playBar(screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName)
+        val playing = playBar(
+            screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle,
+        )
         buttons += playing.buttons
         panels += playing.panels
         return HudScene(
@@ -177,6 +191,7 @@ object Hud {
             playing.logSlot,
             scale,
             true,
+            playing.lines,
         )
     }
 
@@ -187,6 +202,7 @@ object Hud {
         val turnLine: HudText,
         val cityTitle: HudText?,
         val logSlot: HudRect,
+        val lines: List<HudText>,
     )
 
     private fun playBar(
@@ -199,54 +215,67 @@ object Hud {
         openMenu: String?,
         season: Int,
         forceName: String,
+        unitTitle: String?,
+        info: List<String>,
+        infoTitle: String?,
     ): PlayBar {
         val bh = buttonHeight(scale)
         val right = screenW - margin
         val buttons = ArrayList<HudButton>()
-        var cursor = margin
         val endW = buttonWidth("结束回合", scale)
-        val end = HudButton("turn", "结束回合", margin, cursor, endW, bh)
+        val end = HudButton("turn", "结束回合", margin, margin, endW, bh)
         buttons += end
         val who = forceName.ifBlank { "你" }
         val turn = HudText(turnLine(season, who), end.x + end.w + 12f * scale, end.y + bh * 0.72f, right - (end.x + end.w))
-        cursor = end.y + bh + gap
-        val field = placeRows(fieldCommands, margin, cursor, right, scale)
-        buttons += field.first
-        cursor = field.second + gap
-
-        val logH = 84f * scale
+        var cursor = end.y + bh + gap
+        val logH = 64f * scale
         val logSlot = HudRect(margin, cursor, screenW - margin * 2, logH)
         cursor += logH + gap
-        val hintH = 72f * scale
+        val hintH = 64f * scale
         val hint = HudText(playHint(), margin, cursor + hintH - 10f * scale, screenW - margin * 2)
         cursor += hintH
         val bar = HudRect(0f, 0f, screenW, cursor + 8f * scale)
         val panels = arrayListOf(bar)
-        var title: HudText? = null
-        if (!cityName.isNullOrBlank()) {
-            val column = cityColumn(screenW, screenH, scale, margin, gap, cityName, openMenu, bar.h)
+        val groups = when {
+            unitTitle != null -> battleGroups
+            !cityName.isNullOrBlank() -> cityGroups
+            else -> emptyList()
+        }
+        val heading = unitTitle ?: cityName ?: infoTitle
+        val column = if (groups.isEmpty()) null else commandColumn(
+            screenW, screenH, scale, margin, gap, groups, openMenu, bar.h, if (info.isEmpty()) heading else null,
+        )
+        if (column != null) {
             buttons += column.buttons
             panels += column.panel
-            title = column.title
         }
-        return PlayBar(buttons, panels, hint, turn, title, logSlot)
+        val limit = column?.panel?.x ?: (screenW - margin)
+        val facts = if (heading != null && (info.isNotEmpty() || groups.isEmpty())) {
+            infoBlock(scale, margin, gap, bar.h, limit, heading, info)
+        } else {
+            null
+        }
+        if (facts != null) panels += facts.panel
+        val title = facts?.title ?: column?.title
+        return PlayBar(buttons, panels, hint, turn, title, logSlot, facts?.lines ?: emptyList())
     }
 
-    private data class CityColumn(val buttons: List<HudButton>, val panel: HudRect, val title: HudText)
+    private data class CommandColumn(val buttons: List<HudButton>, val panel: HudRect, val title: HudText?)
 
-    private fun cityColumn(
+    private fun commandColumn(
         screenW: Float,
         screenH: Float,
         scale: Float,
         margin: Float,
         gap: Float,
-        cityName: String,
+        groups: List<CityGroup>,
         openMenu: String?,
         floor: Float,
-    ): CityColumn {
+        heading: String?,
+    ): CommandColumn {
         val bh = buttonHeight(scale)
-        val parentW = cityGroups.maxOf { buttonWidth(it.label, scale) }
-        val open = cityGroups.find { it.id == openMenu }
+        val parentW = groups.maxOf { buttonWidth(it.label, scale) }
+        val open = groups.find { it.id == openMenu }
         val childW = open?.commands?.maxOf { buttonWidth(it.second, scale) } ?: 0f
         val right = screenW - margin
         val parentX = right - parentW
@@ -254,9 +283,9 @@ object Hud {
         val styleClear = screenH - margin - bh - 8f * scale
         val panelTop = styleClear - gap
         val titleBaseline = panelTop - 26f * scale
-        val firstY = titleBaseline - 16f * scale - bh
+        val firstY = if (heading == null) panelTop - gap - bh else titleBaseline - 16f * scale - bh
         val buttons = ArrayList<HudButton>()
-        cityGroups.forEachIndexed { index, group ->
+        groups.forEachIndexed { index, group ->
             val y = firstY - index * (bh + gap)
             buttons += HudButton(group.id, group.label, parentX, y, parentW, bh)
         }
@@ -272,8 +301,41 @@ object Hud {
         val bottom = placed.minOf { it.y } - pad
         val top = panelTop + shift
         val panel = HudRect(left, bottom, right + pad - left, top - bottom)
-        val title = HudText(cityTitle(cityName), left + pad, titleBaseline + shift, right - left)
-        return CityColumn(placed, panel, title)
+        val title = heading?.let { HudText(it, left + pad, titleBaseline + shift, right - left) }
+        return CommandColumn(placed, panel, title)
+    }
+
+    private data class InfoBlock(val panel: HudRect, val title: HudText?, val lines: List<HudText>)
+
+    private fun infoBlock(
+        scale: Float,
+        margin: Float,
+        gap: Float,
+        floor: Float,
+        leftLimit: Float,
+        heading: String,
+        info: List<String>,
+    ): InfoBlock {
+        val room = (leftLimit - gap - margin).coerceAtLeast(180f * scale)
+        val width = (400f * scale).coerceAtMost(room)
+        val inner = width - 24f * scale
+        val per = (inner / (22f * scale)).toInt().coerceAtLeast(6)
+        fun rows(text: String) = ((text.length + per - 1) / per).coerceAtLeast(1)
+        val lineH = 28f * scale
+        var count = rows(heading)
+        for (line in info) count += rows(line)
+        val height = count * lineH + 16f * scale
+        val bottom = floor + gap
+        val panel = HudRect(margin, bottom, width, height)
+        var baseline = bottom + height - 12f * scale
+        val title = HudText(heading, margin + 12f * scale, baseline, inner)
+        baseline -= rows(heading) * lineH
+        val lines = info.map { line ->
+            val text = HudText(line, margin + 12f * scale, baseline, inner)
+            baseline -= rows(line) * lineH
+            text
+        }
+        return InfoBlock(panel, title, lines)
     }
 
     private fun styleRow(
@@ -324,43 +386,5 @@ object Hud {
         val hint = HudText(awaitHint(), 24f * scale, screenH - 28f * scale, screenW - 48f * scale)
         val hintPanel = HudRect(0f, screenH - hintH, screenW, hintH)
         return HudScene(buttons, listOf(panel, hintPanel), hint, null, null, null, scale, false)
-    }
-
-    private fun placeRows(
-        items: List<Pair<String, String>>,
-        left: Float,
-        bottom: Float,
-        right: Float,
-        scale: Float,
-    ): Pair<List<HudButton>, Float> {
-        val gap = 8f * scale
-        val bh = buttonHeight(scale)
-        val lines = ArrayList<List<Pair<String, String>>>()
-        var line = ArrayList<Pair<String, String>>()
-        var x = left
-        for (item in items) {
-            val w = buttonWidth(item.second, scale)
-            if (line.isNotEmpty() && x + w > right + 0.5f) {
-                lines += line
-                line = ArrayList()
-                x = left
-            }
-            line += item
-            x += w + gap
-        }
-        if (line.isNotEmpty()) lines += line
-        val placed = ArrayList<HudButton>()
-        var y = bottom
-        for (row in lines) {
-            var rx = left
-            for ((id, label) in row) {
-                val width = buttonWidth(label, scale)
-                placed += HudButton(id, label, rx, y, width, bh)
-                rx += width + gap
-            }
-            y += bh + gap
-        }
-        val top = if (lines.isEmpty()) bottom else y - gap
-        return placed to top
     }
 }

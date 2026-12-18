@@ -45,6 +45,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var selectedSite: Site? = null
     private var menuSiteId: String? = null
     private var cityMenu: String? = null
+    private var inspected = false
+    private var commandOpen = false
     private var selectedTerrain = Terrain.PLAIN
     private var terrainPoint = ""
     private var hasPick = false
@@ -394,6 +396,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.color = ink
         val title = scene.cityTitle
         if (title != null) drawWrapped(title)
+        for (line in scene.lines) drawWrapped(line)
         val turn = scene.turnLine
         if (turn != null) drawWrapped(turn)
         val hint = scene.hint
@@ -680,7 +683,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.data.setScale(scene.scale)
         font.color = Color(0.15f, 0.11f, 0.08f, 1f)
         val lines = ArrayList<String>()
-        lines += statusLine(state)
         val named = namedOfficer?.let { state.fighters[it]?.name }
         if (named != null) lines += "点名$named。"
         lines += state.log.takeLast(2)
@@ -700,31 +702,49 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
     }
 
-    private fun statusLine(state: FieldState): String {
-        val band = state.bands.find { it.id == selectedBandId }
-        if (band != null) {
-            if (band.supply) return "后勤，粮 ${band.food}。"
-            val who = band.leaderId?.let { state.fighters[it]?.name } ?: "守军"
-            val ration = when {
-                band.inside -> "在城里"
-                band.starving -> "断粮"
-                band.dry == 0 -> "补给充足"
-                else -> "离粮 ${band.dry} 旬"
-            }
-            return "$who，${band.kind.label}，兵 ${band.soldiers}，气 ${band.morale}，$ration。"
-        }
-        val site = selectedSite ?: return "还没有选中部队。"
+    private fun cityFacts(state: FieldState, site: Site): List<String> {
         val owner = Names.forceOf(state.holds[site.id]?.forceId)
         val stock = state.stocks[site.id]
-        val grain = if (stock == null) "" else "，人 ${stock.population}，粮 ${stock.food}"
-        val walls = if (stock == null || stock.walls.isEmpty()) "" else {
-            val text = stock.walls.mapIndexed { index, hp ->
-                "${CityWorks.wallName(stock.walls.size, index)}$hp"
-            }.joinToString(" ")
-            "，$text，守城 ${stock.siege}"
+        val lines = ArrayList<String>()
+        lines += "所属 $owner"
+        val population = stock?.population ?: 0
+        val food = stock?.food ?: 0
+        val gold = stock?.gold ?: 0
+        lines += "人口 $population  粮草 $food  金钱 $gold"
+        val wall = if (stock == null || stock.walls.isEmpty()) {
+            "无"
+        } else {
+            stock.walls.mapIndexed { index, hp -> "${CityWorks.wallName(stock.walls.size, index)}$hp" }.joinToString(" ")
         }
-        return "${site.name}，$owner$grain$walls。"
+        lines += "城墙 $wall"
+        val farm = stock?.farm ?: 0
+        val market = stock?.market ?: 0
+        val barracks = stock?.barracks ?: 0
+        val workshop = stock?.workshop ?: 0
+        lines += "设施 农田$farm 市场$market 兵营$barracks 工坊$workshop"
+        val guard = state.bands.filter { it.inside && it.siteId == site.id && it.soldiers > 0 }
+        if (guard.isNotEmpty()) {
+            val chief = guard.maxBy { it.soldiers }
+            val name = chief.leaderId?.let { state.fighters[it]?.name } ?: "守军"
+            lines += "守将$name、兵力${guard.sumOf { it.soldiers }}"
+        }
+        return lines
     }
+
+    private fun unitFacts(state: FieldState, band: Band): List<String> {
+        val fighter = band.leaderId?.let { state.fighters[it] }
+        val place = band.siteId?.let { byId[it]?.name }?.let { name -> if (band.inside) "在$name" else name }
+            ?: "${band.q},${band.r}"
+        return listOf(
+            "兵力 ${band.soldiers}",
+            "士气 ${band.morale}",
+            "统率 ${fighter?.lead ?: 0}",
+            "位置 $place",
+        )
+    }
+
+    private fun officerName(state: FieldState, band: Band): String =
+        band.leaderId?.let { state.fighters[it]?.name } ?: "守军"
 
     private fun drawTroopTags() {
         val state = campaign ?: return
@@ -768,51 +788,54 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun refreshReach() {
         val state = campaign
         val map = atlas
-        val band = state?.bands?.find { it.id == selectedBandId }
+        val band = state?.bands?.find { it.id == selectedBandId && it.forceId == state.humanId }
         reach = if (state == null || map == null || band == null) emptySet() else FieldRules.reachable(state, band, map).keys
     }
 
-    private fun battleOrder(screenX: Int, screenY: Int): Boolean {
-        val state = campaign ?: return false
-        val map = atlas ?: return false
+    private fun bandAt(screenX: Int, screenY: Int): Band? {
+        val state = campaign ?: return null
         for (band in state.bands) {
             if (band.inside) continue
             val cell = grid.at(band.q, band.r) ?: continue
             val p = project(cell.x, cell.y)
-            if (hypot(p.x - screenX, p.y - (Gdx.graphics.height - screenY)) < 24f) {
-                selectedBandId = band.id
-                namedOfficer = null
-                refreshReach()
-                return true
-            }
+            if (hypot(p.x - screenX, p.y - (Gdx.graphics.height - screenY)) < 24f) return band
         }
-        cursor.set(screenX.toFloat(), screenY.toFloat(), 0f)
-        camera.unproject(cursor)
-        val cell = grid.atWorld(cursor.x, 1f - cursor.y) ?: return false
-        val selected = state.bands.find { it.id == selectedBandId } ?: return false
-        val foe = state.bands.find { !it.inside && it.q == cell.q && it.r == cell.r && it.forceId != selected.forceId }
-        if (foe != null && FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)) {
-            attack(selected, cell.q, cell.r, foe.members())
-            return true
-        }
-        val siteId = map.siteAt(cell.q, cell.r)
-        val hold = siteId?.let { state.holds[it] }
-        if (siteId != null && hold?.forceId != null && hold.forceId != selected.forceId &&
-            FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)
+        return null
+    }
+
+    private fun selectBand(band: Band) {
+        val state = campaign ?: return
+        val previous = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId }
+        if (previous != null && band.id != previous.id && band.forceId != previous.forceId &&
+            FieldRules.hexDist(previous.q, previous.r, band.q, band.r) <= attackRange(previous)
         ) {
-            val garrison = FieldRules.garrisonOf(state, siteId, cell.q, cell.r, namedOfficer ?: "")
-            attack(selected, cell.q, cell.r, garrison?.members().orEmpty())
-            return true
+            attack(previous, band.q, band.r, band.members())
         }
-        if (Hex(cell.q, cell.r) in reach) {
-            val from = Hex(selected.q, selected.r)
-            campaign = FieldRules.move(state, selected.id, cell.q, cell.r, map)
-            path = listOf(from, Hex(cell.q, cell.r))
-            ghost = from
-            refreshReach()
-            return true
-        }
-        return false
+        selectedBandId = band.id
+        selectedSite = null
+        menuSiteId = null
+        cityMenu = null
+        namedOfficer = null
+        inspected = true
+        commandOpen = band.forceId == state.humanId && !band.leaderId.isNullOrBlank()
+        hasPick = true
+        terrainPoint = ""
+        refreshReach()
+    }
+
+    private fun moveBand(cell: HexCell): Boolean {
+        val state = campaign ?: return false
+        val map = atlas ?: return false
+        val selected = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId } ?: return false
+        if (Hex(cell.q, cell.r) !in reach) return false
+        val from = Hex(selected.q, selected.r)
+        campaign = FieldRules.move(state, selected.id, cell.q, cell.r, map)
+        path = listOf(from, Hex(cell.q, cell.r))
+        ghost = from
+        cityMenu = null
+        commandOpen = false
+        refreshReach()
+        return true
     }
 
     private fun attack(band: Band, q: Int, r: Int, members: List<String>) {
@@ -1067,7 +1090,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (screenX.toFloat() in panel.x..panel.x + panel.w && yUp.toFloat() in panel.y..panel.y + panel.h) return
         }
         if (awaitingForce) return
-        if (playBattle && battleOrder(screenX, screenY)) return
+        if (playBattle) {
+            val token = bandAt(screenX, screenY)
+            if (token != null) {
+                selectBand(token)
+                return
+            }
+        }
         cursor.set(screenX.toFloat(), screenY.toFloat(), 0f)
         camera.unproject(cursor)
         val dataX = cursor.x
@@ -1077,6 +1106,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (cell != null && fromHex != null) {
             pickSite(fromHex, cell.terrain)
             return
+        }
+        if (playBattle && cell != null) {
+            val occupant = campaign?.bands?.find { !it.inside && it.q == cell.q && it.r == cell.r }
+            if (occupant != null) {
+                selectBand(occupant)
+                return
+            }
+            if (moveBand(cell)) return
         }
         val nearest = sites.minByOrNull { hypot(it.x - dataX, it.y - dataY) }
         if (nearest != null) {
@@ -1088,8 +1125,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
         }
         selectedSite = null
+        selectedBandId = null
         menuSiteId = null
         cityMenu = null
+        namedOfficer = null
+        inspected = false
+        commandOpen = false
+        refreshReach()
         selectedTerrain = cell?.terrain ?: TerrainField.terrainAt(dataX, dataY)
         terrainPoint = if (selectedTerrain == Terrain.SEA) "图外是海" else "这一格没有城关"
         hasPick = true
@@ -1114,9 +1156,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                     camera.zoom = 1f
                 }
                 selectedSite = null
+                selectedBandId = null
+                namedOfficer = null
+                inspected = false
+                commandOpen = false
                 hasPick = false
                 menuSiteId = null
                 cityMenu = null
+                refreshReach()
             }
             "march", "name", "charge", "sway", "turn",
             "train", "govern", "explore", "envoy",
@@ -1138,9 +1185,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             campaign = state.copy(humanId = forceId, log = (listOf("你是${Names.forceOf(forceId)}，人在${seat.city}。") + state.log).takeLast(18))
         }
         selectedSite = site
+        selectedBandId = null
+        namedOfficer = null
+        inspected = false
+        commandOpen = false
         hasPick = true
         menuSiteId = null
         cityMenu = null
+        refreshReach()
         lookAt(site)
         layoutButtons()
         Gdx.app.log("InkMap", "对准 ${site.name}")
@@ -1169,9 +1221,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun pickSite(site: Site, terrain: Terrain) {
         selectedSite = site
+        selectedBandId = null
+        namedOfficer = null
         selectedTerrain = terrain
         terrainPoint = ""
         hasPick = true
+        inspected = true
+        commandOpen = ownCity(site)
+        refreshReach()
         if (ownCity(site)) {
             if (menuSiteId != site.id) cityMenu = null
             menuSiteId = site.id
@@ -1185,9 +1242,25 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val width = Gdx.graphics.width.coerceAtLeast(1).toFloat()
         val height = Gdx.graphics.height.coerceAtLeast(1).toFloat()
         val state = campaign
-        val site = selectedSite
-        val showCity = site != null && site.id == menuSiteId && ownCity(site)
-        if (!showCity) cityMenu = null
+        val band = if (inspected) state?.bands?.find { it.id == selectedBandId } else null
+        val site = if (band == null && inspected) selectedSite else null
+        val ownOfficer = commandOpen && band != null && state != null && band.forceId == state.humanId && !band.leaderId.isNullOrBlank()
+        val showCity = commandOpen && site != null && site.id == menuSiteId && ownCity(site)
+        if (ownOfficer) {
+            if (cityMenu != null && cityMenu != "menu-battle") cityMenu = null
+        } else if (!showCity || cityMenu == "menu-battle") {
+            cityMenu = null
+        }
+        val heading = when {
+            band != null && state != null -> officerName(state, band)
+            site != null -> site.name
+            else -> null
+        }
+        val info = when {
+            band != null && state != null -> unitFacts(state, band)
+            site != null && state != null -> cityFacts(state, site)
+            else -> emptyList()
+        }
         scene = Hud.scene(
             screenW = width,
             screenH = height,
@@ -1198,6 +1271,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             forceName = state?.let { Names.forceOf(it.humanId) } ?: pendingForce?.let { Names.forceOf(it) }.orEmpty(),
             seats = Opening.seats.map { it.forceId to Names.forceOf(it.forceId) },
             openMenu = cityMenu,
+            unitTitle = if (ownOfficer) heading else null,
+            info = info,
+            infoTitle = if (!showCity && !ownOfficer) heading else null,
         )
     }
 

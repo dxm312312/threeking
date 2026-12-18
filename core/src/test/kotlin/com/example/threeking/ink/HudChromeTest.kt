@@ -27,7 +27,9 @@ class HudChromeTest {
             assertTrue(button.y >= bar.h - 0.5f)
             assertTrue(scene.panels.any { it != bar && it.contains(button) })
         }
-        for (id in commandIds()) assertTrue(scene.buttons.none { it.id == id })
+        for (id in commandIds() + Hud.battleGroups.flatMap { it.commands.map { command -> command.first } }) {
+            assertTrue(scene.buttons.none { it.id == id })
+        }
         val end = scene.buttons.first { it.id == "turn" }
         assertEquals("结束回合", end.label)
         assertTrue(bar.contains(end))
@@ -55,7 +57,7 @@ class HudChromeTest {
     fun openingAParentShowsOnlyThatColumn() {
         val civil = play(1600f, 900f, "襄阳", "刘表", 3, "menu-civil")
         assertColumn(civil.buttons.filter { it.id in commandIds("menu-civil") })
-        assertEquals(listOf("内政", "征兵", "训练", "设施", "工坊", "运输"), labels(civil, "menu-civil"))
+        assertEquals(listOf("内政", "征兵", "训练", "设施", "工坊", "运输", "存档", "读档"), labels(civil, "menu-civil"))
         assertTrue(civil.buttons.none { it.id == "search" || it.id == "march" })
         val parent = civil.buttons.first { it.id == "menu-civil" }
         val child = civil.buttons.first { it.id == "govern" }
@@ -64,7 +66,7 @@ class HudChromeTest {
         assertTrue(child.w >= child.label.length * 22f)
         assertTrue(child.h >= 44f)
         val talent = play(1600f, 900f, "襄阳", "刘表", 3, "menu-talent")
-        assertEquals(listOf("寻访", "探索", "登用", "外交"), labels(talent, "menu-talent"))
+        assertEquals(listOf("寻访", "探索", "登用", "外交", "名册", "下一位"), labels(talent, "menu-talent"))
         assertTrue(talent.buttons.none { it.id == "govern" || it.id == "march" })
         assertColumn(talent.buttons.filter { it.id in commandIds("menu-talent") })
         val war = play(1600f, 900f, "襄阳", "刘表", 3, "menu-war")
@@ -87,10 +89,43 @@ class HudChromeTest {
         val scene = play(1600f, 900f, null, "曹操", 1)
         assertEquals("结束回合", scene.buttons.first { it.id == "turn" }.label)
         assertEquals("第1旬，曹操的回合", scene.turnLine!!.text)
-        for (id in Hud.cityGroups.map { it.id } + commandIds()) {
+        for (id in Hud.cityGroups.map { it.id } + commandIds() + battleIds()) {
             assertTrue(scene.buttons.none { it.id == id })
         }
+        assertEquals(listOf("turn"), scene.buttons.filter { bottomBar(scene).contains(it) }.map { it.id })
         assertTrue(bottomBar(scene).contains(scene.buttons.first { it.id == "turn" }))
+    }
+
+    @Test
+    fun battleCommandsAppearOnlyForTheSelectedOfficer() {
+        val city = play(1600f, 900f, "襄阳", "刘表", 3, info = listOf("所属 刘表", "人口 1  粮草 2  金钱 3", "城墙 无", "设施 农田0 市场0 兵营0 工坊0", "守将关羽、兵力500"))
+        assertEquals("襄阳", city.cityTitle!!.text)
+        assertTrue(city.lines.any { it.text.startsWith("守将") && it.text.contains("兵力") })
+        assertTrue(city.lines.none { it.text.contains("统率") || it.text.contains("士气") })
+        assertTrue(city.buttons.none { it.id == "menu-battle" || it.id == "name" || it.id == "charge" || it.id == "sway" })
+        val bar = bottomBar(city)
+        assertTrue(city.lines.all { it.y > bar.h })
+        assertTrue(city.cityTitle!!.y > bar.h)
+        for (line in city.lines + listOf(city.cityTitle!!)) {
+            for (button in city.buttons) {
+                val beside = line.x + line.wrapWidth <= button.x + 0.5f || button.x + button.w <= line.x + 0.5f
+                assertTrue("${line.text} 和 ${button.label} 叠在一起", beside || line.y > button.y + button.h || button.y > line.y + 28f)
+            }
+        }
+        val unit = play(1600f, 900f, null, "曹操", 2, unitTitle = "夏侯惇", info = listOf("兵力 3000", "士气 80", "统率 90", "位置 许昌"))
+        assertEquals("夏侯惇", unit.cityTitle!!.text)
+        assertEquals(listOf("战斗"), unit.buttons.filter { it.id == "menu-battle" }.map { it.label })
+        assertTrue(unit.buttons.none { it.id == "menu-civil" || it.id == "name" || it.id == "march" || it.id == "govern" })
+        assertTrue(unit.lines.none { it.text.contains("人口") || it.text.contains("粮草") })
+        val open = play(1600f, 900f, null, "曹操", 2, "menu-battle", "夏侯惇", listOf("兵力 3000", "士气 80", "统率 90", "位置 许昌"))
+        assertEquals(listOf("点名", "冲锋", "劝降"), labels(open, "menu-battle"))
+        assertTrue(open.buttons.none { it.id == "menu-civil" || it.id == "save" || it.id == "roster" })
+        val enemy = play(1600f, 900f, null, "曹操", 1, infoTitle = "邺", info = listOf("所属 袁绍", "人口 1  粮草 2  金钱 3"))
+        assertEquals("邺", enemy.cityTitle!!.text)
+        assertTrue(enemy.buttons.none { it.id == "menu-civil" || it.id == "menu-battle" || it.id == "name" || it.id == "march" })
+        assertEquals(listOf("turn"), enemy.buttons.filter { bottomBar(enemy).contains(it) }.map { it.id })
+        assertNoOverlap(open.buttons)
+        assertOnScreen(open, 1600f, 900f)
     }
 
     @Test
@@ -158,14 +193,19 @@ class HudChromeTest {
         force: String,
         season: Int,
         openMenu: String? = null,
+        unitTitle: String? = null,
+        info: List<String> = emptyList(),
+        infoTitle: String? = null,
     ): HudScene {
-        return Hud.scene(width, height, false, true, city, season, force, emptyList(), openMenu)
+        return Hud.scene(width, height, false, true, city, season, force, emptyList(), openMenu, unitTitle, info, infoTitle)
     }
 
     private fun commandIds(groupId: String? = null): List<String> {
-        val groups = if (groupId == null) Hud.cityGroups else Hud.cityGroups.filter { it.id == groupId }
+        val groups = if (groupId == null) Hud.cityGroups else (Hud.cityGroups + Hud.battleGroups).filter { it.id == groupId }
         return groups.flatMap { group -> group.commands.map { it.first } }
     }
+
+    private fun battleIds(): List<String> = Hud.battleGroups.flatMap { group -> listOf(group.id) + group.commands.map { it.first } }
 
     private fun labels(scene: HudScene, groupId: String): List<String> {
         val ids = commandIds(groupId)
