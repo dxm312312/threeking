@@ -158,6 +158,25 @@ interface Atlas {
     fun footprint(siteId: String): List<Hex> = listOfNotNull(hexOf(siteId))
 }
 
+object Assault {
+    const val STEP = 25
+    const val CAP = 50
+    const val MORALE = 8
+    const val HIT_MORALE = 8
+    const val ASSIST_BASE = 40
+    const val ASSIST_FLOOR = 5
+    const val ASSIST_CEILING = 80
+    const val ASSIST_DAMAGE = 40
+    const val MAX_MATES = CAP / STEP
+
+    fun bonus(extras: Int) = (extras.coerceAtLeast(0) * STEP).coerceAtMost(CAP)
+
+    fun assistChance(ownIntellect: Int, foeIntellect: Int, ownLead: Int, foeLead: Int): Int {
+        val rate = ASSIST_BASE + (ownIntellect - foeIntellect) / 2 + (ownLead - foeLead) / 2
+        return rate.coerceIn(ASSIST_FLOOR, ASSIST_CEILING)
+    }
+}
+
 object FieldRules {
     const val TASK_XP = 10
     const val SUPPLY_RANGE = 4
@@ -345,6 +364,24 @@ object FieldRules {
         return state.put(supplied).say("${name}部沿格移动。")
     }
 
+    fun reachOf(kind: TroopKind) = if (kind == TroopKind.BOW) 2 else 1
+
+    fun strikeMates(state: FieldState, attacker: Band, q: Int, r: Int): List<Band> {
+        return state.bands.filter { mate ->
+            mate.id != attacker.id && mate.forceId == attacker.forceId && !mate.acted && !mate.inside &&
+                !mate.supply && mate.soldiers > 0 && hexDist(mate.q, mate.r, q, r) <= reachOf(mate.kind)
+        }.sortedWith(compareBy({ hexDist(it.q, it.r, q, r) }, { it.id }))
+    }
+
+    fun siegeReady(state: FieldState, band: Band): Boolean {
+        if (band.supply || band.acted || band.inside || band.soldiers <= 0) return false
+        return state.bands.any { foe ->
+            foe.forceId != band.forceId && !foe.inside && !foe.supply && foe.soldiers > 0 &&
+                hexDist(band.q, band.r, foe.q, foe.r) <= reachOf(band.kind) &&
+                strikeMates(state, band, foe.q, foe.r).isNotEmpty()
+        }
+    }
+
     fun strike(
         state: FieldState,
         bandId: String,
@@ -354,22 +391,31 @@ object FieldRules {
         atlas: Atlas,
         tactic: Tactic = Tactic.NORMAL,
         byAi: Boolean = false,
+        siege: Boolean = false,
     ): FieldState {
         val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
         if (band.supply) return state.say("后勤不能交战。")
         if (!byAi && band.forceId != state.humanId) return state.say("只能指挥自己的部队。")
         if (band.acted) return state.say("这支部队本回合已经交过手。")
         if (band.inside) return state.say("城里的部队要先出征。")
-        val range = if (band.kind == TroopKind.BOW) 2 else 1
+        val range = reachOf(band.kind)
         if (hexDist(band.q, band.r, q, r) > range) return state.say("打不到这一格。")
         if (tactic == Tactic.CHARGE && effectiveMorale(state, band) < 20) return state.say("气力不足。")
 
         val fieldTarget = state.bands.find { !it.inside && it.q == q && it.r == r && it.forceId != band.forceId }
         if (fieldTarget != null) {
-            if (fieldTarget.supply) return smashSupply(state, band, fieldTarget, atlas)
+            if (fieldTarget.supply) {
+                if (siege) return state.say("围攻不打后勤。")
+                return smashSupply(state, band, fieldTarget, atlas)
+            }
             if (fieldTarget.members().isNotEmpty() && officerId !in fieldTarget.members()) return state.say("点名的人不在这支部队里。")
-            return clash(state, band, fieldTarget, officerId, atlas, tactic, city = false)
+            val ready = strikeMates(state, band, fieldTarget.q, fieldTarget.r)
+            if (siege && ready.isEmpty()) return state.say("旁边没有能一起打的部队。")
+            val extras = if (siege) ready.take(Assault.MAX_MATES) else emptyList()
+            val fought = clash(state, band, fieldTarget, officerId, atlas, tactic, city = false, extras = extras)
+            return if (siege) fought else assist(fought, band, fieldTarget, atlas)
         }
+        if (siege) return state.say("围攻不攻城。")
         val siteId = atlas.siteAt(q, r) ?: return state.say("这一格没有敌军。")
         val hold = state.holds[siteId] ?: return state.say("这一格没有敌军。")
         if (hold.forceId == null || hold.forceId == band.forceId) return state.say("这一格没有敌军。")
@@ -668,6 +714,7 @@ object FieldRules {
         atlas: Atlas,
         tactic: Tactic,
         city: Boolean,
+        extras: List<Band> = emptyList(),
     ): FieldState {
         val named = state.fighters[officerId]
         val atkLeader = band.leaderId?.let { state.fighters[it] }
@@ -679,17 +726,21 @@ object FieldRules {
             atkLeader?.lead ?: 0, defLeaderLead,
             combatKit(atkLeader), combatKit(named),
         )
-        val defLoss = rawDef.coerceAtMost(foe.soldiers)
+        val bonus = Assault.bonus(extras.size)
+        val defLoss = (rawDef.toLong() * (100 + bonus) / 100).toInt().coerceAtMost(foe.soldiers)
         val side = if (city && foe.siteId != null) wallSide(state, foe.siteId, Hex(band.q, band.r), atlas) else null
         val standing = side != null && (state.stocks[foe.siteId]?.walls?.getOrNull(side) ?: 0) > 0
         val atkLoss = CityWorks.covered(rawAtk.coerceAtMost(band.soldiers / 2), standing)
         var current = state.markActed(band.id)
+        for (mate in extras) current = current.markActed(mate.id)
         if (tactic == Tactic.CHARGE) current = current.edit(band.id) { it.copy(morale = it.morale - 20) }
         val atkName = sideName(current, band)
         val lines = ArrayList<String>()
         if (named != null) lines += "点名${named.name}，减兵 $defLoss。" else lines += "减兵 $defLoss。"
+        if (extras.isNotEmpty()) lines += "围攻，多了 ${extras.size} 支，伤害加 $bonus。"
         if (tactic == Tactic.CHARGE) lines += "冲锋。"
-        current = current.edit(foe.id) { it.copy(soldiers = (it.soldiers - defLoss).coerceAtLeast(0), morale = (it.morale - 8).coerceAtLeast(0)) }
+        val mood = Assault.HIT_MORALE + extras.size * Assault.MORALE
+        current = current.edit(foe.id) { it.copy(soldiers = (it.soldiers - defLoss).coerceAtLeast(0), morale = (it.morale - mood).coerceAtLeast(0)) }
         current = current.edit(band.id) { it.copy(soldiers = (it.soldiers - atkLoss).coerceAtLeast(0)) }
         val (afterDeath, died) = if (named != null && officerId in foe.members()) {
             killRoll(current, officerId, defLoss, foe.soldiers, atkLeader?.war ?: 50, named.war)
@@ -761,6 +812,42 @@ object FieldRules {
         val defLeft = current.bands.find { it.id == foe.id }?.soldiers ?: 0
         lines += "${atkName}余 $atkLeft，${named?.name ?: "守军"}这边余 $defLeft。"
         return lines.fold(current) { acc, line -> acc.say(line) }
+    }
+
+    private fun assist(state: FieldState, attacker: Band, foe: Band, atlas: Atlas): FieldState {
+        var current = state
+        for (mate in strikeMates(state, attacker, foe.q, foe.r)) {
+            val now = current.bands.find { it.id == foe.id } ?: return current
+            if (now.soldiers <= 0) return current
+            val leader = mate.leaderId?.let { current.fighters[it] }
+            val foeLeader = now.leaderId?.let { current.fighters[it] }
+            val chance = Assault.assistChance(
+                leader?.intellect ?: 0, foeLeader?.intellect ?: 0, leader?.lead ?: 0, foeLeader?.lead ?: 0,
+            )
+            val (rolled, number) = current.roll(100)
+            current = rolled
+            val who = sideName(current, mate)
+            if (number >= chance) {
+                current = current.say("${who}协同未成。")
+                continue
+            }
+            val terrain = atlas.terrain(foe.q, foe.r) ?: Terrain.PLAIN
+            val dist = hexDist(mate.q, mate.r, foe.q, foe.r)
+            val (raw, _) = blow(
+                mate, now, leader, foeLeader, terrain, dist, Tactic.NORMAL,
+                leader?.lead ?: 0, foeLeader?.lead ?: 0,
+                combatKit(leader), combatKit(foeLeader),
+            )
+            val loss = (raw.toLong() * Assault.ASSIST_DAMAGE / 100).toInt().coerceIn(0, now.soldiers)
+            val left = now.soldiers - loss
+            current = current.edit(now.id) { it.copy(soldiers = left) }
+            current = current.say("${who}协同，减兵 $loss。")
+            if (left <= 0) {
+                val gone = current.bands.find { it.id == now.id } ?: return current
+                return imprison(current, gone, attacker.forceId).say("${who}协同，敌军兵力耗尽。")
+            }
+        }
+        return current
     }
 
     private enum class Fate { DIE, RETREAT, STAY }

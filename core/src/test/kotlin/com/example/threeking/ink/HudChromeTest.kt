@@ -118,7 +118,14 @@ class HudChromeTest {
         assertTrue(unit.buttons.none { it.id == "menu-civil" || it.id == "name" || it.id == "march" || it.id == "govern" })
         assertTrue(unit.lines.none { it.text.contains("人口") || it.text.contains("粮草") })
         val open = play(1600f, 900f, null, "曹操", 2, "menu-battle", "夏侯惇", listOf("兵力 3000", "士气 80", "统率 90", "位置 许昌"))
-        assertEquals(listOf("点名", "冲锋", "劝降"), labels(open, "menu-battle"))
+        assertEquals(listOf("点名", "冲锋", "围攻", "劝降"), labels(open, "menu-battle"))
+        assertTrue(open.buttons.first { it.id == "siege" }.enabled)
+        val graySiege = Hud.scene(
+            1600f, 900f, false, true, null, 2, "曹操", emptyList(), "menu-battle", "夏侯惇",
+            listOf("兵力 3000"), siegeReady = false,
+        )
+        assertEquals("围攻·无人", graySiege.buttons.first { it.id == "siege" }.label)
+        assertFalse(graySiege.buttons.first { it.id == "siege" }.enabled)
         assertTrue(open.buttons.none { it.id == "menu-civil" || it.id == "save" || it.id == "roster" })
         val enemy = play(1600f, 900f, null, "曹操", 1, infoTitle = "邺", info = listOf("所属 袁绍", "人口 1  粮草 2  金钱 3"))
         assertEquals("邺", enemy.cityTitle!!.text)

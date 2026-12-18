@@ -108,6 +108,7 @@ object Hud {
             listOf(
                 "name" to "点名",
                 "charge" to "冲锋",
+                "siege" to "围攻",
                 "sway" to "劝降",
             ),
         ),
@@ -170,6 +171,7 @@ object Hud {
         infoTitle: String? = null,
         warCommands: List<Pair<String, String>>? = null,
         schemeButtons: List<SchemeButton>? = null,
+        siegeReady: Boolean = true,
     ): HudScene {
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
         val scale = uiScale(screenH)
@@ -185,7 +187,7 @@ object Hud {
             return HudScene(buttons, panels, hint, null, null, null, scale, false)
         }
         val playing = playBar(
-            screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle, warCommands, schemeButtons,
+            screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle, warCommands, schemeButtons, siegeReady,
         )
         buttons += playing.buttons
         panels += playing.panels
@@ -227,6 +229,7 @@ object Hud {
         infoTitle: String?,
         warCommands: List<Pair<String, String>>?,
         schemeButtons: List<SchemeButton>?,
+        siegeReady: Boolean,
     ): PlayBar {
         val bh = buttonHeight(scale)
         val right = screenW - margin
@@ -248,10 +251,16 @@ object Hud {
         val city = if (warCommands == null) cityGroups else cityGroups.map { group ->
             if (group.id == "menu-war") group.copy(commands = warCommands) else group
         }
+        val commands = battleGroups.map { group ->
+            if (group.id != "menu-battle" || siegeReady) group
+            else group.copy(commands = group.commands.map { (id, label) ->
+                if (id == "siege") id to "围攻·无人" else id to label
+            })
+        }
         val battle = if (schemeButtons == null) {
-            battleGroups + CityGroup("menu-scheme", "计策", Scheme.entries.map { it.id to it.label })
+            commands + CityGroup("menu-scheme", "计策", Scheme.entries.map { it.id to it.label })
         } else {
-            battleGroups + CityGroup("menu-scheme", "计策", schemeButtons.map { it.id to it.label })
+            commands + CityGroup("menu-scheme", "计策", schemeButtons.map { it.id to it.label })
         }
         val groups = when {
             unitTitle != null -> battle
@@ -259,7 +268,8 @@ object Hud {
             else -> emptyList()
         }
         val heading = unitTitle ?: cityName ?: infoTitle
-        val disabled = schemeButtons.orEmpty().filter { !it.enabled }.map { it.id }.toSet()
+        val disabled = schemeButtons.orEmpty().filter { !it.enabled }.map { it.id }.toSet() +
+            if (siegeReady) emptySet() else setOf("siege")
         val column = if (groups.isEmpty()) null else commandColumn(
             screenW, screenH, scale, margin, gap, groups, openMenu, bar.h, if (info.isEmpty()) heading else null, disabled,
         )

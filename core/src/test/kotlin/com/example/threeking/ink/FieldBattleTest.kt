@@ -60,13 +60,13 @@ class FieldBattleTest {
         assertTrue(8000 - loneLeft > 40)
         assertTrue(lone.log.none { "被围" in it })
 
-        val flank = band("flank", "cao", 2, 0, TroopKind.SPEAR, soldiers = 500, leader = "xia")
+        val flank = band("flank", "cao", 2, 0, TroopKind.SPEAR, soldiers = 500, leader = "xia").copy(acted = true)
         val two = FieldRules.strike(arena(listOf(self, foe, flank), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
         assertEquals(loneLeft, two.bands.first { it.id == "foe" }.soldiers)
         assertEquals(lone.bands.first { it.id == "self" }.soldiers, two.bands.first { it.id == "self" }.soldiers)
         assertTrue(two.log.none { "被围" in it })
 
-        val third = band("third", "cao", 1, 1, TroopKind.SPEAR, soldiers = 500, leader = "xia")
+        val third = band("third", "cao", 1, 1, TroopKind.SPEAR, soldiers = 500, leader = "xia").copy(acted = true)
         val three = FieldRules.strike(arena(listOf(self, foe, flank, third), rng = 3).withFighters(*people), "self", 1, 0, "yan", atlas)
         assertEquals(loneLeft, three.bands.first { it.id == "foe" }.soldiers)
         assertEquals(lone.bands.first { it.id == "self" }.soldiers, three.bands.first { it.id == "self" }.soldiers)
@@ -76,11 +76,102 @@ class FieldBattleTest {
         val shot = FieldRules.strike(arena(listOf(bow, far), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
         val shotLeft = shot.bands.first { it.id == "far" }.soldiers
         assertTrue(shotLeft < 8000)
-        val beside = band("beside", "cao", 1, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia")
-        val other = band("other", "cao", 3, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia")
+        val beside = band("beside", "cao", 1, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia").copy(acted = true)
+        val other = band("other", "cao", 3, 0, TroopKind.SPEAR, soldiers = 400, leader = "xia").copy(acted = true)
         val bowFlank = FieldRules.strike(arena(listOf(bow, far, beside, other), rng = 3).withFighters(*people), "bow", 2, 0, "yan", atlas)
         assertEquals(shotLeft, bowFlank.bands.first { it.id == "far" }.soldiers)
         assertEquals(shot.bands.first { it.id == "bow" }.soldiers, bowFlank.bands.first { it.id == "bow" }.soldiers)
+    }
+
+    @Test
+    fun siegeRaisesDamageAndMoraleWhileAssistRollsWithoutSpendingTheMate() {
+        assertEquals(25, Assault.bonus(1))
+        assertEquals(50, Assault.bonus(2))
+        assertEquals(50, Assault.bonus(5))
+        assertEquals(2, Assault.MAX_MATES)
+        assertEquals(Assault.ASSIST_BASE, Assault.assistChance(60, 60, 70, 70))
+        assertEquals(Assault.ASSIST_BASE + 5 + 5, Assault.assistChance(70, 60, 80, 70))
+        assertEquals(Assault.ASSIST_CEILING, Assault.assistChance(200, 0, 200, 0))
+        assertEquals(Assault.ASSIST_FLOOR, Assault.assistChance(0, 200, 0, 200))
+
+        val cells = mapOf(
+            Hex(0, 0) to Terrain.PLAIN,
+            Hex(1, 0) to Terrain.PLAIN,
+            Hex(2, 0) to Terrain.PLAIN,
+            Hex(1, 1) to Terrain.PLAIN,
+            Hex(1, -1) to Terrain.PLAIN,
+        )
+        val atlas = FlatAtlas(cells)
+        val self = band("self", "cao", 0, 0, TroopKind.SPEAR, soldiers = 1000, leader = "cao")
+        val foe = band("foe", "yuan", 1, 0, TroopKind.SPEAR, soldiers = 8000, leader = "yan").copy(leaderId = null)
+        val mate = band("a", "cao", 2, 0, TroopKind.SPEAR, soldiers = 1000, leader = "xia")
+        val cao = fighter("cao", "曹操", war = 70)
+        val xia = fighter("xia", "夏侯惇", war = 70)
+        val people = arrayOf(cao, xia)
+        val raw = FieldRules.blow(self, foe, cao, null, Terrain.PLAIN, 1, Tactic.NORMAL, cao.lead, 0).first
+
+        val alone = FieldRules.strike(arena(listOf(self, foe)).withFighters(*people), "self", 1, 0, "", atlas)
+        assertEquals(8000 - raw, alone.bands.first { it.id == "foe" }.soldiers)
+        assertFalse(FieldRules.siegeReady(arena(listOf(self, foe)).withFighters(*people), self))
+
+        val refused = FieldRules.strike(arena(listOf(self, foe)).withFighters(*people), "self", 1, 0, "", atlas, siege = true)
+        assertEquals(8000, refused.bands.first { it.id == "foe" }.soldiers)
+        assertFalse(refused.bands.first { it.id == "self" }.acted)
+        assertTrue(refused.log.any { "旁边没有能一起打的部队" in it })
+
+        val ready = arena(listOf(self, foe, mate.copy(moved = true))).withFighters(*people)
+        assertTrue(FieldRules.siegeReady(ready, self))
+        val sieged = FieldRules.strike(ready, "self", 1, 0, "", atlas, siege = true)
+        val one = (raw.toLong() * (100 + Assault.bonus(1)) / 100).toInt()
+        assertEquals(8000 - one, sieged.bands.first { it.id == "foe" }.soldiers)
+        assertEquals(100 - Assault.HIT_MORALE - Assault.MORALE, sieged.bands.first { it.id == "foe" }.morale)
+        assertTrue(sieged.bands.first { it.id == "self" }.acted)
+        assertTrue(sieged.bands.first { it.id == "a" }.acted)
+        assertTrue(sieged.bands.first { it.id == "self" }.soldiers in 1 until 1000)
+        assertTrue(sieged.log.any { "围攻，多了 1 支，伤害加 ${Assault.bonus(1)}" in it })
+        assertTrue(sieged.log.none { "协同" in it })
+
+        val second = band("b", "cao", 1, 1, TroopKind.SPEAR, soldiers = 1000, leader = "xia")
+        val third = band("c", "cao", 1, -1, TroopKind.SPEAR, soldiers = 1000, leader = "xia")
+        val crowded = FieldRules.strike(
+            arena(listOf(self, foe, mate, second, third)).withFighters(*people),
+            "self", 1, 0, "", atlas, siege = true,
+        )
+        val two = (raw.toLong() * (100 + Assault.CAP) / 100).toInt()
+        assertEquals(8000 - two, crowded.bands.first { it.id == "foe" }.soldiers)
+        assertEquals(100 - Assault.HIT_MORALE - Assault.MORALE * 2, crowded.bands.first { it.id == "foe" }.morale)
+        assertTrue(crowded.bands.first { it.id == "a" }.acted)
+        assertTrue(crowded.bands.first { it.id == "b" }.acted)
+        assertFalse(crowded.bands.first { it.id == "c" }.acted)
+
+        val cart = band("cart", "yuan", 1, 0, TroopKind.SWORD, soldiers = 0).copy(supply = true, food = 400)
+        val carts = FieldRules.strike(arena(listOf(self, cart, mate)).withFighters(*people), "self", 1, 0, "", atlas, siege = true)
+        assertFalse(carts.bands.first { it.id == "self" }.acted)
+        assertTrue(carts.log.any { "围攻不打后勤" in it })
+        val city = FlatAtlas(mapOf(Hex(0, 0) to Terrain.PLAIN, Hex(1, 0) to Terrain.PLAIN), mapOf(Hex(1, 0) to "ye"))
+        val walls = FieldRules.strike(
+            arena(listOf(self, mate)).withFighters(*people).copy(holds = mapOf("ye" to Hold("ye", "邺", "yuan"))),
+            "self", 1, 0, "", city, siege = true,
+        )
+        assertFalse(walls.bands.first { it.id == "self" }.acted)
+        assertTrue(walls.log.any { "围攻不攻城" in it })
+
+        val chance = Assault.assistChance(xia.intellect, 0, xia.lead, 0)
+        val win = seedFor(chance, true)
+        val plain = FieldRules.strike(arena(listOf(self, foe), win).withFighters(*people), "self", 1, 0, "", atlas)
+        val helped = FieldRules.strike(arena(listOf(self, foe, mate), win).withFighters(*people), "self", 1, 0, "", atlas)
+        val after = plain.bands.first { it.id == "foe" }
+        val mateBlow = FieldRules.blow(mate, after, xia, null, Terrain.PLAIN, 1, Tactic.NORMAL, xia.lead, 0).first
+        val extra = (mateBlow.toLong() * Assault.ASSIST_DAMAGE / 100).toInt()
+        assertEquals(after.soldiers - extra, helped.bands.first { it.id == "foe" }.soldiers)
+        assertFalse(helped.bands.first { it.id == "a" }.acted)
+        assertTrue(helped.log.any { "协同，减兵 $extra" in it })
+
+        val miss = seedFor(chance, false)
+        val missed = FieldRules.strike(arena(listOf(self, foe, mate), miss).withFighters(*people), "self", 1, 0, "", atlas)
+        assertEquals(after.soldiers, missed.bands.first { it.id == "foe" }.soldiers)
+        assertFalse(missed.bands.first { it.id == "a" }.acted)
+        assertTrue(missed.log.any { "协同未成" in it })
     }
 
     @Test

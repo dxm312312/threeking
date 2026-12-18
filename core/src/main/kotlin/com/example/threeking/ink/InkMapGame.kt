@@ -76,6 +76,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var namedOfficer: String? = null
     private var nextTactic = Tactic.NORMAL
     private var nextScheme: Scheme? = null
+    private var nextSiege = false
     private var reach: Set<Hex> = emptySet()
     private var path: List<Hex> = emptyList()
     private var ghost: Hex? = null
@@ -956,8 +957,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val map = atlas ?: return
         val named = if (namedOfficer != null && namedOfficer in members) namedOfficer!! else members.firstOrNull() ?: ""
         val tactic = nextTactic
+        val siege = nextSiege
         nextTactic = Tactic.NORMAL
-        campaign = FieldRules.strike(state, band.id, q, r, named, map, tactic)
+        nextSiege = false
+        campaign = FieldRules.strike(state, band.id, q, r, named, map, tactic, siege = siege)
         path = listOf(Hex(band.q, band.r), Hex(q, r))
         ghost = null
         refreshReach()
@@ -1213,8 +1216,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             "charge" -> {
                 nextTactic = Tactic.CHARGE
                 nextScheme = null
+                nextSiege = false
                 campaign = state.copy(log = (state.log + "下一击用冲锋。").takeLast(18))
             }
+            "siege" -> armSiege()
             "sway" -> {
                 val captive = state.fighters.values.firstOrNull { it.alive && it.captiveOf == state.humanId }
                 val who = focusOfficer()
@@ -1324,6 +1329,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 campaign = state.note("计策不攻城。")
                 return
             }
+            if (nextSiege && selected != null && enemyCity &&
+                FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)
+            ) {
+                campaign = state.note("围攻不攻城。")
+                return
+            }
             pickSite(fromHex, cell.terrain)
             return
         }
@@ -1397,9 +1408,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 cityMenu = null
                 wagonPick = WagonPick.NONE
                 nextScheme = null
+                nextSiege = false
                 refreshReach()
             }
-            "march", "name", "charge", "sway", "turn",
+            "march", "name", "charge", "sway", "turn", "siege",
             "train", "govern", "explore", "envoy",
             "recruit", "drill", "build", "craft", "haul", "wagon", "stock", "drop",
             "save", "load", "roster", "next", "search", "employ", "equip",
@@ -1498,6 +1510,20 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
     }
 
+    private fun armSiege() {
+        val state = campaign ?: return
+        val band = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId }
+        if (band == null || !FieldRules.siegeReady(state, band)) {
+            nextSiege = false
+            campaign = state.note("旁边没有能一起打的部队。")
+            return
+        }
+        nextSiege = true
+        nextScheme = null
+        nextTactic = Tactic.NORMAL
+        campaign = state.note("下一击用围攻。")
+    }
+
     private fun pressScheme(id: String) {
         val state = campaign ?: return
         val map = atlas ?: return
@@ -1523,6 +1549,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         nextScheme = scheme
         nextTactic = Tactic.NORMAL
+        nextSiege = false
         campaign = state.note("下一击用${scheme.label}。")
     }
 
@@ -1570,6 +1597,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 wagonCommands(state, site.id)
             } else null,
             schemeButtons = if (ownOfficer && band != null) schemeButtons(band) else null,
+            siegeReady = if (ownOfficer && state != null && band != null) FieldRules.siegeReady(state, band) else true,
         )
     }
 
