@@ -20,6 +20,35 @@ enum class TroopKind(val label: String) {
 
 enum class Tactic { NORMAL, CHARGE }
 
+/** 一格里的出征小人和运粮车。每满 1000 一个，不满 1000 仍是 1 个，最多 10 个。 */
+object TroopMark {
+    fun pieces(amount: Int): Int {
+        if (amount < 1000) return 1
+        return (amount / 1000).coerceAtMost(10)
+    }
+
+    fun slots(count: Int): List<Pair<Int, Int>> {
+        val n = count.coerceIn(1, 10)
+        val cols = when {
+            n <= 1 -> 1
+            n <= 4 -> 2
+            n <= 9 -> 3
+            else -> 5
+        }
+        val spots = ArrayList<Pair<Int, Int>>(n)
+        var left = n
+        var row = 0
+        while (left > 0) {
+            val used = minOf(cols, left)
+            val offset = (cols - used) / 2
+            for (col in 0 until used) spots += (col + offset) to row
+            left -= used
+            row++
+        }
+        return spots
+    }
+}
+
 data class Fighter(
     val id: String,
     val name: String,

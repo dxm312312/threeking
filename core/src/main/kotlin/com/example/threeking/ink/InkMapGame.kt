@@ -40,6 +40,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private val textures = HashMap<InkStyle, Texture>()
     private lateinit var passTexture: Texture
     private lateinit var cityTexture: Texture
+    private lateinit var soldierTexture: Texture
+    private lateinit var cartTexture: Texture
 
     private var style = InkStyle.WASH
     private var showHex = true
@@ -96,6 +98,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         passTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
         cityTexture = Texture(Gdx.files.internal("map/city.png"))
         cityTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+        soldierTexture = Texture(Gdx.files.internal("map/soldier.png"))
+        soldierTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        cartTexture = Texture(Gdx.files.internal("map/cart.png"))
+        cartTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         shotDir = shotDirectory(args)
         sites = SiteIO.parse(Gdx.files.internal("map/sites.json").readString("UTF-8"))
         byId = sites.associateBy { it.id }
@@ -174,6 +180,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         textures.values.forEach { it.dispose() }
         passTexture.dispose()
         cityTexture.dispose()
+        soldierTexture.dispose()
+        cartTexture.dispose()
     }
 
     private fun bakeSync() {
@@ -330,10 +338,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.begin()
         paintPasses()
         paintCityMarks()
+        if (inPlay) paintFieldBands()
         batch.end()
         shapes.projectionMatrix = camera.combined
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         paintCityBanners()
+        if (inPlay) paintSupplyFlags()
         shapes.end()
 
         val sw = Gdx.graphics.width.toFloat()
@@ -549,7 +559,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun paintArmies() {
         val state = campaign ?: return
         for (band in state.bands) {
-            if (!bandVisible(band)) continue
+            if (!band.inside || !bandVisible(band)) continue
             val cell = grid.at(band.q, band.r) ?: continue
             val tint = forceColor(band.forceId)
             drawArmyToken(cell.x, worldY(cell.y), grid.size * 0.48f, tint)
@@ -570,6 +580,55 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.rect(cx - half, cy - half, half * 2f, half * 2f)
         shapes.color = Color(0.96f, 0.94f, 0.88f, 0.95f)
         shapes.rect(cx - half * 0.34f, cy - half * 0.12f, half * 0.68f, half * 0.24f)
+    }
+
+    /** 出征是一队着色小人，后勤是一队运粮车。个数都按每满 1000 一个，同格排开。 */
+    private fun paintFieldBands() {
+        val state = campaign ?: return
+        val slot = grid.size * 0.16f
+        val pitch = grid.size * 0.175f
+        for (band in state.bands) {
+            if (band.inside || !bandVisible(band)) continue
+            val supply = band.supply
+            if (!supply && band.soldiers <= 0) continue
+            val cell = grid.at(band.q, band.r) ?: continue
+            val texture = if (supply) cartTexture else soldierTexture
+            val spots = TroopMark.slots(TroopMark.pieces(if (supply) band.food else band.soldiers))
+            val minCol = spots.minOf { it.first }
+            val maxCol = spots.maxOf { it.first }
+            val maxRow = spots.maxOf { it.second }
+            val aspect = texture.height / texture.width.toFloat()
+            val dw = if (aspect <= 1f) slot else slot / aspect
+            val dh = if (aspect <= 1f) slot * aspect else slot
+            val totalW = (maxCol - minCol) * pitch + slot
+            val totalH = maxRow * pitch + slot
+            val left = cell.x - totalW / 2f
+            val top = worldY(cell.y) + grid.size * 0.08f + totalH / 2f
+            val nudge = grid.size * 0.012f
+            val tint = forceColor(band.forceId)
+            for ((col, row) in spots) {
+                val x = left + (col - minCol) * pitch + (slot - dw) / 2f
+                val y = top - row * pitch - slot + (slot - dh) / 2f
+                batch.setColor(0.12f, 0.09f, 0.07f, 0.45f)
+                batch.draw(texture, x + nudge, y - nudge, dw, dh)
+                if (supply) batch.setColor(Color.WHITE) else batch.setColor(tint.r, tint.g, tint.b, 1f)
+                batch.draw(texture, x, y, dw, dh)
+            }
+        }
+        batch.setColor(Color.WHITE)
+    }
+
+    /** 运粮车本身不着势力色，格左下角竖一面小旗，和出征的着色小人分开。 */
+    private fun paintSupplyFlags() {
+        val state = campaign ?: return
+        val flagW = grid.size * 0.10f
+        val flagH = grid.size * 0.16f
+        for (band in state.bands) {
+            if (!band.supply || band.inside || !bandVisible(band)) continue
+            val cell = grid.at(band.q, band.r) ?: continue
+            shapes.color = forceColor(band.forceId)
+            shapes.rect(cell.x - grid.size * 0.42f, worldY(cell.y) - grid.size * 0.42f, flagW, flagH)
+        }
     }
 
     private fun drawSiteIcon(kind: SiteKind, cx: Float, cy: Float, s: Float, tint: Color) {
@@ -750,16 +809,19 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun drawTroopTags() {
         val state = campaign ?: return
+        val cellPx = grid.size * Gdx.graphics.width / (camera.viewportWidth * camera.zoom.coerceAtLeast(0.01f))
+        font.data.setScale((cellPx / 160f).coerceIn(0.45f, 0.8f))
         font.color = Color(0.12f, 0.09f, 0.07f, 1f)
         for (token in state.bands) {
             if (token.inside) continue
+            if (!token.supply && token.soldiers <= 0) continue
             val cell = grid.at(token.q, token.r) ?: continue
-            val p = project(cell.x, cell.y)
-            val who = token.leaderId?.let { state.fighters[it]?.name } ?: "守军"
-            layout.setText(font, who)
-            font.draw(batch, who, p.x - layout.width / 2f, p.y + 28f)
-            font.draw(batch, token.soldiers.toString(), p.x - 16f, p.y - 4f)
+            val label = if (token.supply) "后勤" else officerName(state, token)
+            layout.setText(font, label)
+            val (x, y) = screenOf(cell.x + grid.size * 0.44f, cell.y + grid.size * 0.44f)
+            font.draw(batch, label, x - layout.width, y + layout.height)
         }
+        font.data.setScale(1f)
     }
 
     private fun renderBattleFrame() {
@@ -796,13 +858,34 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun bandAt(screenX: Int, screenY: Int): Band? {
         val state = campaign ?: return null
+        val yUp = Gdx.graphics.height - screenY
+        var best: Band? = null
+        var bestD = Float.MAX_VALUE
         for (band in state.bands) {
             if (band.inside) continue
+            if (!band.supply && band.soldiers <= 0) continue
             val cell = grid.at(band.q, band.r) ?: continue
-            val p = project(cell.x, cell.y)
-            if (hypot(p.x - screenX, p.y - (Gdx.graphics.height - screenY)) < 24f) return band
+            val (cx, cy) = screenOf(cell.x, cell.y)
+            val (rx, _) = screenOf(cell.x + grid.size * 0.5f, cell.y)
+            val (_, uy) = screenOf(cell.x, cell.y - grid.size * 0.5f)
+            val halfX = kotlin.math.abs(rx - cx)
+            val halfY = kotlin.math.abs(uy - cy)
+            val dx = screenX - cx
+            val dy = yUp - cy
+            if (kotlin.math.abs(dx) > halfX || kotlin.math.abs(dy) > halfY) continue
+            val distance = hypot(dx, dy)
+            if (distance < bestD) {
+                best = band
+                bestD = distance
+            }
         }
-        return null
+        return best
+    }
+
+    private fun screenOf(dataX: Float, dataY: Float): Pair<Float, Float> {
+        cursor.set(dataX, worldY(dataY), 0f)
+        camera.project(cursor)
+        return cursor.x to cursor.y
     }
 
     private fun selectBand(band: Band) {

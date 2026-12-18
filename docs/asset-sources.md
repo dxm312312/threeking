@@ -22,3 +22,18 @@ OpenGameArt 和 itch.io 的授权不统一。同一站上有 CC0，也有 CC-BY�
 - Kenney《Isometric City》和《Isometric Buildings》：https://kenney.nl/assets/isometric-city 等距楼，不是这张方格地图的画法。
 
 这些是现代城或等距积木，放进方格策略图会对不上，也不是要避开的欧洲城堡包。没有用《三国志》原画，也没有用水墨印章。
+
+出征部队用 Kenney《Board Game Icons》里的 `character.png`，一个白色小人，画的时候按势力着色。这套是 CC0，可以随游戏分发，署名不是必须的。页面：
+
+- https://kenney.nl/assets/board-game-icons
+- https://opengameart.org/content/board-game-icons
+- https://kenney-assets.itch.io/board-game-icons
+
+仓库里的 `assets/map/soldier.png` 是这张图裁掉四周空白后的样子。同一格里按兵力排成一队，每满 1000 人一个小人，不满 1000 仍是 1 个，最多 10 个。将领名字写在格子右下角。
+
+后勤不用小人。Kenney 这套里没有车，Quaternius 和 Poly Pizza 上的车是三维模型，没有现成的平面图标。OpenGameArt 上 zwonky 的《Frontier Wagons》是 CC0，但是北美篷车，不像运粮的敞车。用的是 Hansjörg Malthaner（Varkalandar）的《Isometric Simple Wooden Cart》，页面同时给了 CC-BY 4.0、CC-BY 3.0 和 CC-BY-SA，这里按 CC-BY 4.0 使用。可以随游戏分发，要署名。
+
+- 作品：https://opengameart.org/content/isometric-simple-wooden-cart
+- 作者：Hansjörg Malthaner，https://opengameart.org/users/varkalandar
+
+`assets/map/cart.png` 只留了停放那张图里的一个斜视角，其余角度没有放进仓库。车上的粮同样每满 1000 一辆，不满 1000 仍是 1 辆，最多 10 辆。没有将领，格子右下角写「后勤」。车保持木头颜色，格左下角另竖一面势力色的小旗，和着色小人的出征队分开。

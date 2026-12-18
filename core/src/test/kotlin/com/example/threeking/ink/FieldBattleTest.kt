@@ -592,6 +592,21 @@ class FieldBattleTest {
         affinity = 10,
     )
 
+    @Test
+    fun troopMarksCountThousandsUpToTen() {
+        assertEquals(1, TroopMark.pieces(0))
+        assertEquals(1, TroopMark.pieces(999))
+        assertEquals(1, TroopMark.pieces(1000))
+        assertEquals(1, TroopMark.pieces(1999))
+        assertEquals(5, TroopMark.pieces(5000))
+        assertEquals(10, TroopMark.pieces(10000))
+        assertEquals(10, TroopMark.pieces(15000))
+        assertEquals(1, TroopMark.slots(1).size)
+        assertEquals(5, TroopMark.slots(5).size)
+        assertEquals(10, TroopMark.slots(10).size)
+        assertEquals(5, TroopMark.slots(10).maxOf { it.first } + 1)
+    }
+
     private fun band(
         id: String,
         force: String,
