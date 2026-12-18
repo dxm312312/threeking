@@ -32,13 +32,14 @@ class HudChromeTest {
         }
         val end = scene.buttons.first { it.id == "turn" }
         assertEquals("结束回合", end.label)
-        assertTrue(bar.contains(end))
-        assertTrue(parents.all { it.x > end.x + end.w })
+        assertFalse(bar.contains(end))
+        assertTrue(end.x + end.w >= 1600f - 17f)
+        assertTrue(end.y + end.h >= 900f - 17f)
+        assertTrue(parents.all { it.y + it.h <= end.y + 0.5f })
         val turn = scene.turnLine
         assertNotNull(turn)
         assertEquals("第3旬，刘表的回合", turn!!.text)
-        assertTrue(turn.x >= end.x + end.w - 1f)
-        assertTrue(turn.y >= end.y && turn.y <= end.y + end.h)
+        assertTrue(turn.x < end.x)
         val hint = scene.hint!!.text
         assertEquals(Hud.playHint(), hint)
         assertTrue(hint.contains("先点内政、人才或军事"))
@@ -75,10 +76,11 @@ class HudChromeTest {
         assertColumn(war.buttons.filter { it.id in commandIds("menu-war") })
         val end = war.buttons.first { it.id == "turn" }
         val bar = bottomBar(war)
-        assertTrue(bar.contains(end))
+        assertFalse(bar.contains(end))
         for (button in war.buttons.filter { it.id == "menu-war" || it.id in commandIds("menu-war") }) {
             assertFalse(bar.contains(button))
-            assertTrue(button.x > end.x + end.w)
+            assertTrue(button.y + button.h <= end.y + 0.5f)
+            assertTrue(button.x >= bar.w - 0.5f)
         }
         assertNoOverlap(war.buttons)
         assertOnScreen(war, 1600f, 900f)
@@ -92,8 +94,11 @@ class HudChromeTest {
         for (id in Hud.cityGroups.map { it.id } + commandIds() + battleIds()) {
             assertTrue(scene.buttons.none { it.id == id })
         }
-        assertEquals(listOf("turn"), scene.buttons.filter { bottomBar(scene).contains(it) }.map { it.id })
-        assertTrue(bottomBar(scene).contains(scene.buttons.first { it.id == "turn" }))
+        assertTrue(scene.buttons.filter { bottomBar(scene).contains(it) }.isEmpty())
+        val end = scene.buttons.first { it.id == "turn" }
+        assertFalse(bottomBar(scene).contains(end))
+        assertTrue(end.x + end.w >= 1600f - 17f)
+        assertTrue(end.y + end.h >= 900f - 17f)
     }
 
     @Test
@@ -130,7 +135,8 @@ class HudChromeTest {
         val enemy = play(1600f, 900f, null, "曹操", 1, infoTitle = "邺", info = listOf("所属 袁绍", "人口 1  粮草 2  金钱 3"))
         assertEquals("邺", enemy.cityTitle!!.text)
         assertTrue(enemy.buttons.none { it.id == "menu-civil" || it.id == "menu-battle" || it.id == "name" || it.id == "march" })
-        assertEquals(listOf("turn"), enemy.buttons.filter { bottomBar(enemy).contains(it) }.map { it.id })
+        assertTrue(enemy.buttons.filter { bottomBar(enemy).contains(it) }.isEmpty())
+        assertTrue(enemy.buttons.first { it.id == "turn" }.y > bottomBar(enemy).h)
         assertNoOverlap(open.buttons)
         assertOnScreen(open, 1600f, 900f)
     }
@@ -216,6 +222,63 @@ class HudChromeTest {
                 assertTrue("${card.getString("name")}缺「$ch」", ch.code in cmap && ch in body)
             }
         }
+    }
+
+    @Test
+    fun cityCardKeepsInfoOnTheLeftAndWaitsToRun() {
+        assertFalse(CityOrder.canRun("govern", null))
+        assertTrue(CityOrder.canRun("govern", "cao"))
+        assertTrue(CityOrder.canRun("haul", null))
+        assertTrue(CityOrder.canRun("save", null))
+        assertFalse(CityOrder.canRun("march", ""))
+        val home = Fighter("cao", "曹操", 90, 80, 70, 60, 60, "A", "B", "C", "A", "义重", 10, city = "ye", forceId = "cao")
+        val away = home.copy(id = "xia", name = "夏侯惇", city = "ye")
+        val wild = home.copy(id = "wild", name = "张辽", forceId = null, city = "ye")
+        val guard = Band("g", "cao", 0, 0, "cao", emptyList(), TroopKind.SPEAR, 1000, 100, 0, "ye", true)
+        val marched = Band("f", "cao", 1, 0, "xia", emptyList(), TroopKind.SPEAR, 500, 100, 0, null, false)
+        val state = FieldState(
+            listOf(guard, marched),
+            emptyMap(),
+            mapOf(home.id to home, away.id to away, wild.id to wild),
+            emptyList(),
+            "cao",
+            1,
+        )
+        assertEquals(listOf("cao"), CityOrder.present(state, "ye", "cao").map { it.id })
+        val info = listOf("人口 1", "粮草 2", "金钱 3", "士兵 4", "城墙 无", "设施 农田1", "守将曹操、兵力1000", "在城武将")
+        val scene = Hud.scene(
+            1600f, 900f, false, true, "邺", 1, "曹操", emptyList(), "menu-civil",
+            info = info,
+            names = listOf("cao" to "曹操"),
+            confirm = true,
+            confirmEnabled = false,
+        )
+        val name = scene.buttons.first { it.id == "officer-cao" }
+        val go = scene.buttons.first { it.id == "city-go" }
+        val parent = scene.buttons.first { it.id == "menu-civil" }
+        assertEquals("曹操", name.label)
+        assertEquals("执行", go.label)
+        assertFalse(go.enabled)
+        assertTrue(name.x + name.w <= parent.x + 0.5f)
+        assertTrue(go.x + go.w <= parent.x + 0.5f)
+        assertTrue(scene.lines.any { it.text.startsWith("士兵") })
+        assertTrue(scene.lines.all { it.x + it.wrapWidth <= parent.x + 0.5f })
+        assertTrue(scene.cityTitle!!.x < parent.x)
+        val log = scene.logSlot!!
+        assertTrue(log.x <= 0.5f && log.y <= 0.5f)
+        assertTrue(log.w < 1600f * 0.5f)
+        assertTrue(scene.hint!!.y <= log.y + log.h + 0.5f)
+        assertTrue(scene.hint!!.x < log.w)
+        assertNoOverlap(scene.buttons)
+        assertOnScreen(scene, 1600f, 900f)
+        val ready = Hud.scene(
+            1600f, 900f, false, true, "邺", 1, "曹操", emptyList(), "menu-civil",
+            info = info,
+            names = listOf("cao" to "曹操"),
+            confirm = true,
+            confirmEnabled = true,
+        )
+        assertTrue(ready.buttons.first { it.id == "city-go" }.enabled)
     }
 
     private fun play(

@@ -86,6 +86,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var rosterId: String? = null
     private var rosterOpen = false
     private var facilityPick = 0
+    private var pendingCity: String? = null
+    private var cityPick: String? = null
+    private var viewedOfficer: String? = null
+    private var logScroll = 0
+    private var logSeen = -1
+    private var logDrag = false
+    private var logDragDy = 0f
     private var xunDir: String? = null
     private var xunDrawn = false
     private var running = true
@@ -761,16 +768,38 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val slot = scene.logSlot ?: return
         font.data.setScale(scene.scale)
         font.color = Color(0.15f, 0.11f, 0.08f, 1f)
+        if (logSeen != state.log.size) {
+            if (logSeen >= 0 && state.log.size > logSeen) logScroll = 0
+            logSeen = state.log.size
+        }
         val lines = ArrayList<String>()
         val named = namedOfficer?.let { state.fighters[it]?.name }
         if (named != null) lines += "点名$named。"
-        lines += state.log.takeLast(2)
-        var y = slot.y + slot.h - 4f * scene.scale
-        for (line in lines.take(3)) {
-            layout.setText(font, line, font.color, slot.w, Align.left, true)
-            font.draw(batch, layout, slot.x, y)
-            y -= layout.height + 4f * scene.scale
-            if (y < slot.y) break
+        lines += state.log
+        if (lines.isEmpty()) return
+        val hintBottom = scene.hint?.let { hint ->
+            layout.setText(font, hint.text, font.color, hint.wrapWidth, Align.left, true)
+            hint.y - layout.height - 6f * scene.scale
+        } ?: (slot.y + slot.h - 8f * scene.scale)
+        val bottom = slot.y + 6f * scene.scale
+        if (hintBottom <= bottom) return
+        val newest = (lines.size - 1 - logScroll).coerceIn(0, lines.lastIndex)
+        val shown = ArrayList<Pair<String, Float>>()
+        var used = 0f
+        var index = newest
+        while (index >= 0) {
+            layout.setText(font, lines[index], font.color, slot.w - 24f * scene.scale, Align.left, true)
+            val height = layout.height + 4f * scene.scale
+            if (used + height > hintBottom - bottom) break
+            shown += lines[index] to height
+            used += height
+            index--
+        }
+        var y = bottom + used
+        for (pair in shown.asReversed()) {
+            layout.setText(font, pair.first, font.color, slot.w - 24f * scene.scale, Align.left, true)
+            font.draw(batch, layout, slot.x + 12f * scene.scale, y)
+            y -= pair.second
         }
         if (caption.isNotEmpty()) {
             font.data.setScale(1f)
@@ -781,32 +810,34 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
     }
 
-    private fun cityFacts(state: FieldState, site: Site): List<String> {
+    private fun cityFacts(state: FieldState, site: Site, mine: Boolean): List<String> {
         val owner = Names.forceOf(state.holds[site.id]?.forceId)
         val stock = state.stocks[site.id]
         val lines = ArrayList<String>()
         lines += "所属 $owner"
-        val population = stock?.population ?: 0
-        val food = stock?.food ?: 0
-        val gold = stock?.gold ?: 0
-        lines += "人口 $population  粮草 $food  金钱 $gold"
+        lines += "人口 ${stock?.population ?: 0}"
+        lines += "粮草 ${stock?.food ?: 0}"
+        lines += "金钱 ${stock?.gold ?: 0}"
+        lines += "士兵 ${stock?.soldiers ?: 0}"
         val wall = if (stock == null || stock.walls.isEmpty()) {
             "无"
         } else {
             stock.walls.mapIndexed { index, hp -> "${CityWorks.wallName(stock.walls.size, index)}$hp" }.joinToString(" ")
         }
         lines += "城墙 $wall"
-        val farm = stock?.farm ?: 0
-        val market = stock?.market ?: 0
-        val barracks = stock?.barracks ?: 0
-        val workshop = stock?.workshop ?: 0
-        lines += "设施 农田$farm 市场$market 兵营$barracks 工坊$workshop"
+        lines += "设施 农田${stock?.farm ?: 0} 市场${stock?.market ?: 0} 兵营${stock?.barracks ?: 0} 工坊${stock?.workshop ?: 0}"
         val guard = state.bands.filter { it.inside && it.siteId == site.id && it.soldiers > 0 }
-        if (guard.isNotEmpty()) {
+        if (guard.isEmpty()) lines += "守将 无"
+        else {
             val chief = guard.maxBy { it.soldiers }
             val name = chief.leaderId?.let { state.fighters[it]?.name } ?: "守军"
             lines += "守将$name、兵力${guard.sumOf { it.soldiers }}"
         }
+        if (!mine) return lines
+        val people = CityOrder.present(state, site.id, state.humanId)
+        lines += if (people.isEmpty()) "在城武将 无" else "在城武将"
+        val shown = viewedOfficer?.let { id -> people.find { it.id == id } }
+        if (shown != null) lines += Season.card(shown)
         return lines
     }
 
@@ -929,6 +960,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         selectedSite = null
         menuSiteId = null
         cityMenu = null
+        closeCityOrder()
         namedOfficer = null
         inspected = true
         commandOpen = band.forceId == state.humanId && !band.leaderId.isNullOrBlank()
@@ -1360,6 +1392,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         menuSiteId = null
         cityMenu = null
         wagonPick = WagonPick.NONE
+        closeCityOrder()
         namedOfficer = null
         inspected = false
         commandOpen = false
@@ -1372,7 +1405,23 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun press(id: String) {
         if (id.startsWith("menu-")) {
             if (id != "menu-war" || cityMenu == "menu-war") wagonPick = WagonPick.NONE
+            pendingCity = null
             cityMenu = if (cityMenu == id) null else id
+            layoutButtons()
+            return
+        }
+        if (id.startsWith("officer-")) {
+            viewOfficer(id.removePrefix("officer-"))
+            layoutButtons()
+            return
+        }
+        if (id == "city-go") {
+            confirmCity()
+            layoutButtons()
+            return
+        }
+        if (CityOrder.waits(id)) {
+            armCityOrder(id)
             layoutButtons()
             return
         }
@@ -1407,6 +1456,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 menuSiteId = null
                 cityMenu = null
                 wagonPick = WagonPick.NONE
+                closeCityOrder()
                 nextScheme = null
                 nextSiege = false
                 refreshReach()
@@ -1439,6 +1489,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         menuSiteId = null
         cityMenu = null
         wagonPick = WagonPick.NONE
+        closeCityOrder()
         refreshReach()
         lookAt(site)
         layoutButtons()
@@ -1452,11 +1503,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         camera.update()
     }
 
-    private fun buttonActive(button: HudButton): Boolean = when (button.id) {
-        "ink" -> style == InkStyle.INK
-        "wash" -> style == InkStyle.WASH
-        "seal" -> style == InkStyle.SEAL
-        "hex" -> showHex
+    private fun buttonActive(button: HudButton): Boolean = when {
+        button.id == "ink" -> style == InkStyle.INK
+        button.id == "wash" -> style == InkStyle.WASH
+        button.id == "seal" -> style == InkStyle.SEAL
+        button.id == "hex" -> showHex
+        button.id == pendingCity -> true
+        button.id.startsWith("officer-") -> button.id.removePrefix("officer-") == cityPick
         else -> button.id == cityMenu
     }
 
@@ -1480,13 +1533,21 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (menuSiteId != site.id) {
                 cityMenu = null
                 wagonPick = WagonPick.NONE
+                closeCityOrder()
             }
             menuSiteId = site.id
         } else {
             menuSiteId = null
             cityMenu = null
             wagonPick = WagonPick.NONE
+            closeCityOrder()
         }
+    }
+
+    private fun closeCityOrder() {
+        pendingCity = null
+        cityPick = null
+        viewedOfficer = null
     }
 
     private fun FieldState.note(line: String) = copy(log = (log + line).takeLast(18))
@@ -1569,6 +1630,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             wagonPick = WagonPick.NONE
         }
         if (wagonPick != WagonPick.NONE && showCity) cityMenu = "menu-war"
+        if (!showCity) pendingCity = null
+        val officers = if (showCity && state != null && site != null) CityOrder.present(state, site.id, state.humanId) else emptyList()
+        if (viewedOfficer != null && officers.none { it.id == viewedOfficer }) viewedOfficer = null
+        if (cityPick != null && officers.none { it.id == cityPick }) cityPick = null
         val heading = when {
             band != null && band.supply -> "后勤"
             band != null && state != null -> officerName(state, band)
@@ -1577,7 +1642,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         val info = when {
             band != null && state != null -> unitFacts(state, band)
-            site != null && state != null -> cityFacts(state, site)
+            site != null && state != null -> cityFacts(state, site, showCity)
             else -> emptyList()
         }
         scene = Hud.scene(
@@ -1598,7 +1663,87 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             } else null,
             schemeButtons = if (ownOfficer && band != null) schemeButtons(band) else null,
             siegeReady = if (ownOfficer && state != null && band != null) FieldRules.siegeReady(state, band) else true,
+            names = officers.map { it.id to it.name },
+            confirm = showCity && pendingCity != null,
+            confirmEnabled = pendingCity?.let { CityOrder.canRun(it, cityPick) } == true,
         )
+    }
+
+    private fun viewOfficer(id: String) {
+        val state = campaign ?: return
+        val site = selectedSite ?: return
+        val fighter = CityOrder.present(state, site.id, state.humanId).find { it.id == id } ?: return
+        cityPick = fighter.id
+        viewedOfficer = fighter.id
+        campaign = state.note(Season.card(fighter).first())
+    }
+
+    private fun armCityOrder(id: String) {
+        val state = campaign ?: return
+        val site = selectedSite
+        if (site == null || !ownCity(site)) return
+        if (id in CityOrder.needsOfficer && CityOrder.present(state, site.id, state.humanId).isEmpty()) {
+            pendingCity = null
+            campaign = state.note("这座城里没有能安排的人。")
+            return
+        }
+        pendingCity = id
+        campaign = state.note(if (CityOrder.canRun(id, cityPick)) "再点执行。" else "先点一名在城武将。")
+    }
+
+    private fun confirmCity() {
+        val state = campaign ?: return
+        val map = atlas
+        val cmd = pendingCity ?: return
+        if (!CityOrder.canRun(cmd, cityPick)) {
+            campaign = state.note("先点一名在城武将。")
+            return
+        }
+        val who = cityPick
+        pendingCity = null
+        val site = selectedSite?.id
+        campaign = when (cmd) {
+            "govern" -> Season.assign(state, who!!, Practice.POLITICS)
+            "train" -> Season.assign(state, who!!, Practice.WAR)
+            "search" -> Season.search(state)
+            "employ" -> {
+                val wild = Season.roster(state, RosterFilter.WILD, null)
+                    .firstOrNull { it.city != null && state.holds[it.city]?.forceId == state.humanId }
+                if (who == null || wild == null) state.note("先点一名自己的人，城里也要有在野武将。")
+                else Season.employ(state, wild.id, who)
+            }
+            "march" -> if (site == null || map == null) state.note("先点一座自己的城。") else FieldRules.deploy(state, site, map)
+            "recruit" -> cityAct(state, site) { Season.recruit(state, it) }
+            "drill" -> cityAct(state, site) { Season.drill(state, it) }
+            "stock" -> cityAct(state, site) { Season.prepareSiege(state, it) }
+            "haul" -> cityAct(state, site) { Season.transport(state, it, Season.linksOf(sites)) }
+            "build" -> cityAct(state, site) {
+                val kind = Facility.entries[facilityPick % Facility.entries.size]
+                facilityPick++
+                Season.build(state, it, kind)
+            }
+            "craft" -> cityAct(state, site) { Season.craft(state, it) }
+            "save" -> {
+                Season.save(state)
+                state.note("第 ${state.season} 旬存档了。")
+            }
+            "load" -> {
+                try {
+                    val loaded = Season.load()
+                    loaded.note("读档回到第 ${loaded.season} 旬。")
+                } catch (_: Exception) {
+                    state.note("没有存档。")
+                }
+            }
+            else -> state
+        }
+        refreshReach()
+    }
+
+    private fun overLog(screenX: Int, screenY: Int): Boolean {
+        val slot = scene.logSlot ?: return false
+        val yUp = Gdx.graphics.height - screenY
+        return screenX.toFloat() in slot.x..slot.x + slot.w && yUp.toFloat() in slot.y..slot.y + slot.h
     }
 
     private fun pan(dx: Int, dy: Int) {
@@ -1711,6 +1856,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 pointerX = screenX
                 pointerY = screenY
                 dragging = true
+                logDrag = overLog(screenX, screenY)
+                logDragDy = 0f
             }
             if (Gdx.input.isTouched(0) && Gdx.input.isTouched(1)) {
                 pinchStart = pointerDistance()
@@ -1729,7 +1876,19 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 return true
             }
             if (!awaitingForce && pointer == 0 && dragging) {
-                pan(screenX - pointerX, screenY - pointerY)
+                if (logDrag) {
+                    val line = 28f * scene.scale
+                    if (line > 1f) {
+                        logDragDy += pointerY - screenY
+                        val steps = (logDragDy / line).toInt()
+                        if (steps != 0) {
+                            logScroll = (logScroll + steps).coerceAtLeast(0)
+                            logDragDy -= steps * line
+                        }
+                    }
+                } else {
+                    pan(screenX - pointerX, screenY - pointerY)
+                }
                 pointerX = screenX
                 pointerY = screenY
             }
@@ -1740,11 +1899,16 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (pointer == 0 && hypot((screenX - downX).toFloat(), (screenY - downY).toFloat()) < 10f) onTap(screenX, screenY)
             if (awaitingForce) return true
             dragging = false
+            logDrag = false
             return true
         }
 
         override fun scrolled(amountX: Float, amountY: Float): Boolean {
             if (awaitingForce) return true
+            if (overLog(Gdx.input.x, Gdx.input.y)) {
+                logScroll = (logScroll + amountY.toInt()).coerceAtLeast(0)
+                return true
+            }
             val beforeX = cursorX()
             val beforeY = cursorY()
             camera.zoom = (camera.zoom * (1f + amountY * 0.12f)).coerceIn(minZoom, maxZoom)
