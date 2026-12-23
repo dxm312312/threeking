@@ -4,6 +4,7 @@ import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import java.nio.ByteBuffer
 import kotlin.math.hypot
+import kotlin.math.min
 
 enum class InkStyle(val title: String) {
     INK("纯墨"),
@@ -12,8 +13,9 @@ enum class InkStyle(val title: String) {
 }
 
 /**
- * 方格策略底图。海、黄河、长江、汉水、湖泊和山脊的位置不动。
- * 陆地按草地、耕地、树林、丘陵和山分开贴，不再平涂，也不用势力色染地形。
+ * 方格策略底图。陆海轮廓按 262 年三国历史地图，西、北、南接到图框，只有东面是海。
+ * 陆地按草原、平原、森林、丘陵和高山分开贴，河里是水，岸边留沙洲。
+ * 塞北、西域羌地、交趾和朝鲜置灰，不进行军。
  * 谁的地仍由离最近的有主城关决定，只用于城关和部队，不画进地面。
  */
 object InkBake {
@@ -50,59 +52,180 @@ object InkBake {
     @Suppress("UNUSED_PARAMETER")
     private fun paint(style: InkStyle, sites: List<Site>): Pixmap {
         val surface = Surface(SIZE, SIZE)
-        surface.fillTextured()
-        surface.ridgesFlat()
-        surface.coastFlat()
+        surface.fillTerrain()
+        surface.paintShores()
+        surface.paintRidges()
+        surface.paintCoast()
         return surface.toPixmap()
     }
 
-
     private class Surface(val w: Int, val h: Int) {
         val px = IntArray(w * h)
+        val playableMask = BooleanArray(w * h)
+        val neighborMask = BooleanArray(w * h)
 
-        fun fillTextured() {
-            val step = 4
-            val cols = (w + step - 1) / step
-            val rows = (h + step - 1) / step
-            val kinds = ByteArray(cols * rows)
-            for (gy in 0 until rows) {
-                val v = yToV((gy * step).coerceAtMost(h - 1))
-                val row = gy * cols
-                for (gx in 0 until cols) {
-                    val u = xToU((gx * step).coerceAtMost(w - 1))
-                    kinds[row + gx] = sampleKind(u, v)
-                }
-            }
+        fun fillTerrain() {
             for (y in 0 until h) {
-                val gy = (y / step).coerceAtMost(rows - 1)
+                val v = yToV(y)
                 val row = y * w
-                val kindRow = gy * cols
                 for (x in 0 until w) {
-                    val gx = (x / step).coerceAtMost(cols - 1)
-                    px[row + x] = textureOf(kinds[kindRow + gx].toInt(), x, y)
+                    val u = xToU(x)
+                    val i = row + x
+                    playableMask[i] = Geo.landAt(u, v)
+                    neighborMask[i] = !playableMask[i] && Geo.neighborAt(u, v)
+                    px[i] = colorAt(u, v, x, y)
                 }
             }
         }
 
-        fun ridgesFlat() {
-            val stone = Rgb(108, 104, 96)
-            for (ridge in Geo.ridges) strokeChain(ridge, 0.009f, stone, 1f, skipWater = true)
-        }
-
-        fun coastFlat() {
-            val poly = Geo.land
-            val ink = Rgb(36, 72, 92)
-            for (i in poly.indices) {
-                val a = poly[i]
-                val b = poly[(i + 1) % poly.size]
-                stroke(
-                    uToX(a.first).toFloat(), vToY(a.second).toFloat(),
-                    uToX(b.first).toFloat(), vToY(b.second).toFloat(),
-                    1.6f, ink, 1f,
-                )
+        fun paintShores() {
+            for (y in 1 until h - 1) {
+                val v = yToV(y)
+                for (x in 1 until w - 1) {
+                    val u = xToU(x)
+                    if (!Geo.landAt(u, v) || wet(u, v)) continue
+                    val river = riverDistance(u, v)
+                    val lake = lakeEdge(u, v)
+                    val bank = min(river - riverWidth(u, v), lake)
+                    if (bank in 0f..0.0075f) {
+                        val t = 1f - bank / 0.0075f
+                        blend(x, y, 186, 168, 112, 0.28f + t * 0.42f)
+                    }
+                }
             }
         }
 
+        fun paintRidges() {
+            val stone = Rgb(118, 110, 96)
+            val shade = Rgb(82, 76, 66)
+            for (ridge in Geo.ridges) {
+                strokeChain(ridge, 0.0085f, shade, 0.34f, skipWater = true)
+                strokeChain(ridge, 0.0042f, stone, 0.62f, skipWater = true)
+            }
+        }
+
+        fun paintCoast() {
+            val foam = Rgb(214, 226, 214)
+            val ink = Rgb(28, 68, 92)
+            val foreign = Rgb(78, 76, 70)
+            for (y in 1 until h - 1) {
+                for (x in 1 until w - 1) {
+                    val i = y * w + x
+                    val playable = playableMask[i]
+                    val neighbor = neighborMask[i]
+                    if (!playable && !neighbor) continue
+                    if (shoreMask(x + 1, y) && shoreMask(x - 1, y) && shoreMask(x, y + 1) && shoreMask(x, y - 1)) continue
+                    if (playable) {
+                        blend(x, y, foam.r, foam.g, foam.b, 0.28f)
+                        blend(x, y, ink.r, ink.g, ink.b, 0.72f)
+                    } else {
+                        blend(x, y, foreign.r, foreign.g, foreign.b, 0.70f)
+                    }
+                }
+            }
+        }
+
+        private fun shoreMask(x: Int, y: Int): Boolean {
+            if (x < 0 || y < 0 || y >= h) return true
+            if (x >= w) return false
+            val i = y * w + x
+            return playableMask[i] || neighborMask[i]
+        }
+
+        private fun colorAt(u: Float, v: Float, x: Int, y: Int): Int {
+            val terrain = TerrainField.terrainAt(u, v)
+            val n = Geo.noise(x * 0.045f, y * 0.045f)
+            val fine = Geo.noise(x * 0.19f + 3.2f, y * 0.19f)
+            val grain = Geo.noise(x * 0.41f + 8.1f, y * 0.41f)
+            if (terrain == Terrain.SEA && neighborMask[y * w + x]) return neighborColor(n, fine, grain)
+            return when (terrain) {
+                Terrain.SEA -> seaColor(u, v, n, fine)
+                Terrain.WATER, Terrain.FORD -> waterColor(u, v, n, fine, terrain == Terrain.FORD)
+                Terrain.MOUNTAIN -> mountainColor(u, v, n, fine)
+                Terrain.HILL -> hillColor(n, fine, grain)
+                Terrain.FOREST -> forestColor(n, fine, grain)
+                Terrain.GRASS -> grassColor(n, fine, grain)
+                Terrain.PLAIN -> plainColor(n, fine, grain)
+                Terrain.ROAD -> pack(mix(156, 176, n), mix(132, 150, n), mix(88, 104, fine))
+                Terrain.PLANK -> pack(mix(124, 146, n), mix(94, 114, n), mix(62, 78, fine))
+            }
+        }
+
+        private fun neighborColor(n: Float, fine: Float, grain: Float): Int {
+            return pack(
+                mix(112, 132, n),
+                mix(110, 128, fine),
+                mix(102, 118, grain),
+            )
+        }
+
+        private fun seaColor(u: Float, v: Float, n: Float, fine: Float): Int {
+            val wave = Geo.noise(u * 18f, v * 18f)
+            val deep = 0.55f + n * 0.25f
+            return pack(
+                mix(28, 62, wave * deep),
+                mix(78, 118, fine),
+                mix(118, 158, n),
+            )
+        }
+
+        private fun waterColor(u: Float, v: Float, n: Float, fine: Float, ford: Boolean): Int {
+            val dist = riverDistance(u, v)
+            val width = riverWidth(u, v).coerceAtLeast(0.008f)
+            val mid = (1f - (dist / width).coerceIn(0f, 1f))
+            val r = mix(46, 86, n) - (mid * 18f).toInt()
+            val g = mix(108, 148, fine) - (mid * 10f).toInt()
+            val b = mix(148, 186, n)
+            if (ford) return pack(r + 18, g + 16, b + 8)
+            return pack(r, g, b)
+        }
+
+        private fun mountainColor(u: Float, v: Float, n: Float, fine: Float): Int {
+            val peak = nearestPeak(u, v)
+            val height = ((0.032f - peak) / 0.032f).coerceIn(0f, 1f)
+            val rock = Geo.noise(u * 42f, v * 42f)
+            val ridge = Geo.noise(u * 18f + 2.4f, v * 18f)
+            val r = mix(96, 186, height) + ((rock - 0.5f) * 26f).toInt() - ((ridge - 0.5f) * 18f).toInt()
+            val g = mix(90, 172, height) + ((n - 0.5f) * 18f).toInt()
+            val b = mix(78, 150, fine) + (height * 16f).toInt()
+            return pack(r, g, b)
+        }
+
+        private fun hillColor(n: Float, fine: Float, grain: Float): Int {
+            val roll = if (fine > 0.58f) 12 else -8
+            return pack(
+                mix(132, 162, n) + roll,
+                mix(128, 150, grain) + roll / 2,
+                mix(78, 102, fine),
+            )
+        }
+
+        private fun forestColor(n: Float, fine: Float, grain: Float): Int {
+            val canopy = fine > 0.62f || grain > 0.78f
+            return if (canopy) {
+                pack(mix(22, 46, n), mix(78, 108, fine), mix(28, 48, grain))
+            } else {
+                pack(mix(38, 64, n), mix(92, 122, fine), mix(36, 58, grain))
+            }
+        }
+
+        private fun grassColor(n: Float, fine: Float, grain: Float): Int {
+            val tuft = grain > 0.68f
+            return if (tuft) {
+                pack(mix(132, 158, n), mix(154, 178, fine), mix(58, 78, grain))
+            } else {
+                pack(mix(150, 180, n), mix(168, 196, fine), mix(64, 86, grain))
+            }
+        }
+
+        private fun plainColor(n: Float, fine: Float, grain: Float): Int {
+            val field = Geo.noise(n * 5.5f + 1.4f, fine * 5.5f)
+            return pack(
+                mix(168, 196, field),
+                mix(154, 176, n),
+                mix(92, 114, grain),
+            )
+        }
 
         private fun strokeChain(
             chain: List<Pair<Float, Float>>,
@@ -131,9 +254,7 @@ object InkBake {
             val steps = (len / (radius * 0.42f)).toInt().coerceAtLeast(1)
             for (i in 0..steps) {
                 val t = i / steps.toFloat()
-                val px = ax + (bx - ax) * t
-                val py = ay + (by - ay) * t
-                stamp(px, py, radius, color.r, color.g, color.b, alpha, skipWater)
+                stamp(ax + (bx - ax) * t, ay + (by - ay) * t, radius, color.r, color.g, color.b, alpha, skipWater)
             }
         }
 
@@ -151,20 +272,15 @@ object InkBake {
                     val dx = x - cx
                     val dy = y - cy
                     if (dx * dx + dy * dy > rr) continue
-                    if (skipWater && waterAt(x, y)) continue
+                    if (skipWater && waterPixel(x, y)) continue
                     blend(x, y, r, g, b, alpha)
                 }
             }
         }
 
-        private fun waterAt(x: Int, y: Int): Boolean {
+        private fun waterPixel(x: Int, y: Int): Boolean {
             if (x !in 0 until w || y !in 0 until h) return false
-            val u = xToU(x)
-            val v = yToV(y)
-            if (!Geo.landAt(u, v) || Geo.inLake(u, v)) return true
-            return Geo.distToChain(u, v, Geo.yellow) < 0.012f ||
-                Geo.distToChain(u, v, Geo.yangtze) < 0.014f ||
-                Geo.distToChain(u, v, Geo.han) < 0.008f
+            return wet(xToU(x), yToV(y))
         }
 
         fun blend(x: Int, y: Int, r: Int, g: Int, b: Int, alpha: Float) {
@@ -203,41 +319,48 @@ object InkBake {
         private fun yToV(y: Int) = y / (h - 1f)
     }
 
-    private fun sampleKind(u: Float, v: Float): Byte {
-        val terrain = TerrainField.terrainAt(u, v)
-        if (terrain == Terrain.PLAIN && Geo.noise(u * 7.5f, v * 7.5f) > 0.58f) return 6
-        return when (terrain) {
-            Terrain.SEA -> 0
-            Terrain.WATER, Terrain.FORD -> 1
-            Terrain.MOUNTAIN -> 2
-            Terrain.HILL -> 3
-            Terrain.FOREST -> 4
-            Terrain.PLAIN -> 5
-            Terrain.ROAD -> 7
-            Terrain.PLANK -> 8
-        }.toByte()
+    private fun wet(u: Float, v: Float): Boolean {
+        if (!Geo.landAt(u, v) || Geo.inLake(u, v)) return true
+        return riverDistance(u, v) < riverWidth(u, v)
     }
 
-    private fun textureOf(kind: Int, x: Int, y: Int): Int {
-        val n = Geo.noise(x * 0.07f, y * 0.07f)
-        val fine = Geo.noise(x * 0.23f + 4f, y * 0.23f)
-        return when (kind) {
-            0 -> pack(mix(48, 70, n), mix(96, 124, n), mix(138, 162, fine))
-            1 -> pack(mix(58, 96, n), mix(118, 156, fine), mix(156, 186, n))
-            2 -> pack(mix(118, 146, n), mix(110, 134, n), mix(96, 116, fine))
-            3 -> if (fine > 0.62f) pack(mix(168, 196, n), mix(156, 176, n), mix(118, 138, fine))
-            else pack(mix(132, 158, n), mix(128, 146, n), mix(78, 96, fine))
-            4 -> if (fine > 0.74f) pack(mix(28, 52, n), mix(72, 96, n), mix(36, 52, fine))
-            else pack(mix(52, 78, n), mix(96, 124, n), mix(48, 68, fine))
-            6 -> {
-                val furrow = ((x / 5) + (y / 11)) % 2 == 0
-                if (furrow) pack(mix(176, 198, n), mix(156, 172, n), mix(72, 92, fine))
-                else pack(mix(154, 172, n), mix(138, 154, n), mix(64, 80, fine))
-            }
-            7 -> pack(mix(168, 188, n), mix(146, 164, n), mix(102, 118, fine))
-            8 -> pack(mix(132, 154, n), mix(102, 122, n), mix(68, 84, fine))
-            else -> pack(mix(118, 156, n), mix(142, 176, n), mix(64, 88, fine))
+    private fun riverDistance(u: Float, v: Float): Float {
+        return min(
+            Geo.distToChain(u, v, Geo.yellow),
+            min(Geo.distToChain(u, v, Geo.yangtze), Geo.distToChain(u, v, Geo.han)),
+        )
+    }
+
+    private fun riverWidth(u: Float, v: Float): Float {
+        val yellow = Geo.distToChain(u, v, Geo.yellow)
+        val yangtze = Geo.distToChain(u, v, Geo.yangtze)
+        val han = Geo.distToChain(u, v, Geo.han)
+        return when (min(yellow, min(yangtze, han))) {
+            yellow -> 0.012f
+            yangtze -> 0.014f
+            else -> 0.008f
         }
+    }
+
+    private fun lakeEdge(u: Float, v: Float): Float {
+        var best = 9f
+        for (lake in Geo.lakes) {
+            val nx = (u - lake.x) / lake.rx
+            val ny = (v - lake.y) / lake.ry
+            val inside = hypot(nx, ny)
+            val edge = if (inside <= 1f) 0f else (inside - 1f) * min(lake.rx, lake.ry)
+            best = min(best, edge)
+        }
+        return best
+    }
+
+    private fun nearestPeak(x: Float, y: Float): Float {
+        var best = 9f
+        for (peak in Geo.peaks) {
+            val d = hypot(x - peak.x, y - peak.y) / peak.scale
+            best = min(best, d)
+        }
+        return best
     }
 
     private fun mix(lo: Int, hi: Int, t: Float) = lo + ((hi - lo) * t).toInt()

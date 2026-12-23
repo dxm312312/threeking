@@ -159,6 +159,24 @@ object Hud {
 
     fun buttonHeight(scale: Float) = 48f * scale
 
+    const val PRESS_SECONDS = 0.22f
+
+    /**
+     * 按钮按下的位移。正值往下沉，负值往上抬。
+     * pulseLeft 是松开后回弹还剩的秒数。
+     */
+    fun buttonSink(lip: Float, scale: Float, held: Boolean, hover: Boolean, pulseLeft: Float): Float {
+        if (held) return lip * 0.78f
+        if (pulseLeft > 0f) {
+            val left = pulseLeft.coerceAtMost(PRESS_SECONDS)
+            val t = (1f - left / PRESS_SECONDS).coerceIn(0f, 1f)
+            val rebound = kotlin.math.sin((t * Math.PI).toFloat())
+            return lip * (1f - t) * 0.55f - rebound * (lip * 0.55f + 2.2f * scale)
+        }
+        if (hover) return -1.8f * scale
+        return 0f
+    }
+
     fun requiredText(): String = buildString {
         append(playHint())
         append(awaitHint())
@@ -477,7 +495,8 @@ object Hud {
         val pad = 12f * scale
         val panel = HudRect(left - pad, bottom - pad, totalW + pad * 2, totalH + pad * 2)
         val hintH = 64f * scale
-        val hint = HudText(awaitHint(), 24f * scale, screenH - 28f * scale, screenW - 48f * scale)
+        val hintX = 196f
+        val hint = HudText(awaitHint(), hintX, screenH - 28f * scale, screenW - hintX - 24f * scale)
         val hintPanel = HudRect(0f, screenH - hintH, screenW, hintH)
         return HudScene(buttons, listOf(panel, hintPanel), hint, null, null, null, scale, false)
     }

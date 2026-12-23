@@ -63,6 +63,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var downX = 0
     private var downY = 0
     private var dragging = false
+    private var heldButton: String? = null
+    private var hoverButton: String? = null
+    private val pressPulse = HashMap<String, Float>()
     private var pinchStart = 0f
     private var pinchZoom = 1f
 
@@ -107,9 +110,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch = SpriteBatch()
         shapes = ShapeRenderer()
         passTexture = Texture(Gdx.files.internal("map/pass.png"))
-        passTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+        passTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         cityTexture = Texture(Gdx.files.internal("map/city.png"))
-        cityTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+        cityTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         soldierTexture = Texture(Gdx.files.internal("map/soldier.png"))
         soldierTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         cartTexture = Texture(Gdx.files.internal("map/cart.png"))
@@ -265,6 +268,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun draw() {
+        decayPress()
         layoutButtons()
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
         ScreenUtils.clear(0.93f, 0.90f, 0.82f, 1f)
@@ -280,6 +284,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
+        paintRoads()
         if (inPlay && reach.isNotEmpty()) {
             shapes.color = Color(0.22f, 0.38f, 0.24f, 0.42f)
             for (hex in reach) {
@@ -291,14 +296,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (inPlay) paintArmies()
         shapes.end()
         shapes.begin(ShapeRenderer.ShapeType.Line)
-        Gdx.gl.glLineWidth(2.6f)
-        shapes.color = Color(0.97f, 0.93f, 0.84f, 0.78f)
-        for (site in sites) {
-            val other = site.links.mapNotNull { byId[it] }.filter { it.id > site.id }
-            for (next in other) {
-                shapes.line(site.x, worldY(site.y), next.x, worldY(next.y))
-            }
-        }
         Gdx.gl.glLineWidth(1f)
         if (showHex) {
             val hexAlpha = if (camera.zoom > 0.75f) 0.055f else 0.10f
@@ -375,41 +372,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shapes.projectionMatrix = hudCamera.combined
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        if (!scene.inPlay && !awaitingForce && hasPick) drawPanel()
-        for (panel in scene.panels) {
-            shapes.color = Color(0.97f, 0.94f, 0.88f, Hud.PANEL_ALPHA)
-            shapes.rect(panel.x, panel.y, panel.w, panel.h)
-        }
-        for (button in scene.buttons) {
-            val active = button.enabled && buttonActive(button)
-            val muted = !button.enabled
-            val lip = (button.h * 0.18f).coerceAtLeast(6f)
-            val inset = 3f * scene.scale
-            shapes.color = when {
-                muted -> Color(0.62f, 0.60f, 0.56f, 1f)
-                active -> Color(0.24f, 0.15f, 0.10f, 1f)
-                else -> Color(0.62f, 0.50f, 0.36f, 1f)
-            }
-            shapes.rect(button.x, button.y, button.w, button.h)
-            shapes.color = when {
-                muted -> Color(0.82f, 0.80f, 0.76f, 1f)
-                active -> Color(0.42f, 0.28f, 0.16f, 1f)
-                else -> Color(0.98f, 0.95f, 0.88f, 1f)
-            }
-            shapes.rect(button.x + inset, button.y + lip, button.w - inset * 2f, button.h - lip - inset)
-        }
-        drawCaptionBacking()
-        shapes.end()
-        shapes.begin(ShapeRenderer.ShapeType.Line)
-        shapes.color = Color(0.22f, 0.16f, 0.12f, 1f)
-        for (button in scene.buttons) {
-            shapes.rect(button.x, button.y, button.w, button.h)
-            val inset = 3f * scene.scale
-            if (button.w > inset * 4f && button.h > inset * 4f) {
-                shapes.rect(button.x + inset, button.y + inset, button.w - inset * 2f, button.h - inset * 2f)
-            }
-        }
-        if (!scene.inPlay && !awaitingForce && hasPick) shapes.rect(16f, 48f, 250f, 132f)
+        drawHudChrome(sh)
         shapes.end()
 
         batch.begin()
@@ -429,13 +392,22 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val ink = Color(0.16f, 0.12f, 0.08f, 1f)
         val paper = Color(0.97f, 0.94f, 0.88f, 1f)
         for (button in scene.buttons) {
-            font.color = when {
-                !button.enabled -> Color(0.45f, 0.42f, 0.38f, 1f)
-                buttonActive(button) -> paper
-                else -> ink
+            font.color = when (tokenKind(button)) {
+                TokenKind.MUTED -> Color(0.45f, 0.42f, 0.38f, 1f)
+                TokenKind.LACQUER, TokenKind.INK -> paper
+                TokenKind.WOOD -> if (primaryToken(button)) Color(0.32f, 0.14f, 0.08f, 1f) else ink
             }
+            val sink = tokenSink(button)
+            val lip = buttonLip(button)
+            val faceBottom = button.y + lip - sink
+            val faceTop = button.y + button.h - 1.5f * scene.scale
             layout.setText(font, button.label)
-            font.draw(batch, button.label, button.x + (button.w - layout.width) / 2f, button.y + (button.h + layout.height) / 2f)
+            font.draw(
+                batch,
+                button.label,
+                button.x + (button.w - layout.width) / 2f,
+                (faceBottom + faceTop + layout.height) / 2f,
+            )
         }
         font.color = ink
         val title = scene.cityTitle
@@ -452,17 +424,18 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.draw(batch, layout, text.x, text.y)
     }
 
+    /** 关隘画成山口城门，按原图比例铺在格子上。 */
+    private fun passWidth(): Float = grid.size * 1.36f
+
     private fun paintPasses() {
         val ground = atlas ?: return
+        val aspect = passTexture.height / passTexture.width.toFloat()
         for (site in sites) {
             if (site.kind != SiteKind.PASS) continue
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
-            val road = roadDelta(site)
-            val edge = CityWorks.passEdge(road.first, road.second)
-            val rotation = if (edge == 4) -90f else 0f
-            val length = grid.size * 1.45f
-            val thick = length * passTexture.height / passTexture.width.toFloat()
+            val width = passWidth()
+            val height = width * aspect
             val stock = campaign?.stocks?.get(site.id)
             val max = (stock?.wallMax ?: CityWorks.wallMax(site.kind, site.tier)).coerceAtLeast(1)
             val hp = stock?.walls?.firstOrNull() ?: max
@@ -472,49 +445,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             } else {
                 Color(1f, 0.35f, 0.30f, 0.55f)
             }
-            val drawThick = if (hp > 0) thick else thick * 0.45f
-            batch.draw(
-                passTexture,
-                cell.x - length / 2f,
-                worldY(cell.y) - drawThick / 2f,
-                length / 2f,
-                drawThick / 2f,
-                length,
-                drawThick,
-                1f,
-                1f,
-                rotation,
-                0,
-                0,
-                passTexture.width,
-                passTexture.height,
-                false,
-                false,
-            )
+            val drawW = if (hp > 0) width else width * 0.72f
+            val drawH = if (hp > 0) height else height * 0.72f
+            batch.draw(passTexture, cell.x - drawW / 2f, worldY(cell.y) - drawH / 2f, drawW, drawH)
         }
         batch.color = Color.WHITE
-    }
-
-    private fun roadDelta(site: Site): Pair<Float, Float> {
-        val others = site.links.mapNotNull { byId[it] }
-        if (others.isEmpty()) return 1f to 0f
-        if (others.size == 1) return (others[0].x - site.x) to (others[0].y - site.y)
-        var bestA = others[0]
-        var bestB = others[1]
-        var best = -1f
-        for (i in others.indices) {
-            for (j in i + 1 until others.size) {
-                val dx = others[j].x - others[i].x
-                val dy = others[j].y - others[i].y
-                val span = dx * dx + dy * dy
-                if (span > best) {
-                    best = span
-                    bestA = others[i]
-                    bestB = others[j]
-                }
-            }
-        }
-        return (bestB.x - bestA.x) to (bestB.y - bestA.y)
     }
 
     private fun drawWallLabels() {
@@ -568,6 +503,38 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             font.draw(batch, text, left, base)
         }
         font.data.setScale(1f)
+    }
+
+    /** 城关之间铺土路，不再拉细线。路宽跟着格子走，放大后仍是一条路。 */
+    private fun paintRoads() {
+        val shoulder = grid.size * 0.86f
+        val bed = grid.size * 0.70f
+        shapes.color = Color(0.50f, 0.40f, 0.26f, 0.92f)
+        forEachLink { from, to -> fillRoad(from.x, worldY(from.y), to.x, worldY(to.y), shoulder) }
+        shapes.color = Color(0.66f, 0.56f, 0.38f, 0.96f)
+        forEachLink { from, to -> fillRoad(from.x, worldY(from.y), to.x, worldY(to.y), bed) }
+        shapes.color = Color(0.66f, 0.56f, 0.38f, 0.96f)
+        for (site in sites) {
+            shapes.circle(site.x, worldY(site.y), bed * 0.5f)
+        }
+    }
+
+    private fun forEachLink(draw: (Site, Site) -> Unit) {
+        for (site in sites) {
+            val other = site.links.mapNotNull { byId[it] }.filter { it.id > site.id }
+            for (next in other) draw(site, next)
+        }
+    }
+
+    private fun fillRoad(ax: Float, ay: Float, bx: Float, by: Float, width: Float) {
+        val dx = bx - ax
+        val dy = by - ay
+        val len = hypot(dx, dy)
+        if (len < 0.0001f) return
+        val nx = -dy / len * width * 0.5f
+        val ny = dx / len * width * 0.5f
+        shapes.triangle(ax + nx, ay + ny, ax - nx, ay - ny, bx + nx, by + ny)
+        shapes.triangle(ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny)
     }
 
     private fun paintSites() {
@@ -730,8 +697,213 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun drawPanel() {
-        shapes.color = Color(0.97f, 0.94f, 0.88f, 0.92f)
-        shapes.rect(16f, 48f, 250f, 132f)
+        drawPaper(HudRect(16f, 48f, 250f, 132f), scene.scale)
+    }
+
+    private fun drawHudChrome(screenH: Float) {
+        if (!scene.inPlay && !awaitingForce && hasPick) drawPanel()
+        for (panel in scene.panels) drawPaper(panel, scene.scale)
+        drawYearPlate(screenH)
+        drawTurnPlate()
+        for (button in scene.buttons) drawToken(button)
+        drawCaptionBacking()
+    }
+
+    private fun drawYearPlate(screenH: Float) {
+        if (awaitingForce) {
+            drawPaper(HudRect(12f, screenH - 52f, 156f, 44f), scene.scale)
+        } else {
+            drawPaper(HudRect(12f, screenH - 78f, 168f, 70f), scene.scale)
+        }
+    }
+
+    private fun drawTurnPlate() {
+        val turn = scene.turnLine ?: return
+        val scale = scene.scale
+        val width = (turn.text.length * 22f * scale + 28f).coerceAtMost(turn.wrapWidth + 16f * scale)
+        drawPaper(HudRect(turn.x - 10f * scale, turn.y - 12f * scale, width, 36f * scale), scale)
+    }
+
+    private fun drawPaper(panel: HudRect, scale: Float) {
+        if (panel.w < 8f || panel.h < 8f) return
+        val x = panel.x
+        val y = panel.y
+        val w = panel.w
+        val h = panel.h
+        val dock = h < 80f * scale
+        if (x > 2f || y > 2f) {
+            shapes.color = Color(0.14f, 0.09f, 0.05f, 0.22f)
+            shapes.rect(x + 5f * scale, y - 6f * scale, w, h)
+        }
+        shapes.color = Color(0.965f, 0.932f, 0.868f, Hud.PANEL_ALPHA)
+        shapes.rect(x, y, w, h)
+        shapes.color = Color(0.90f, 0.84f, 0.74f, 0.38f)
+        shapes.rect(x, y, w, h * 0.18f)
+        if (!dock && h > 90f * scale && w > 70f * scale) {
+            shapes.color = Color(0.62f, 0.18f, 0.14f, 0.88f)
+            shapes.rect(x, y, (5f * scale).coerceAtLeast(3f), h)
+        }
+        val rim = (2.2f * scale).coerceAtLeast(1.6f)
+        val inset = if (dock) 4f * scale else 7f * scale
+        frame(x, y, w, h, rim, Color(0.22f, 0.14f, 0.09f, 1f))
+        if (w > inset * 3f && h > inset * 3f) {
+            frame(x + inset, y + inset, w - inset * 2f, h - inset * 2f, 1.4f, Color(0.72f, 0.55f, 0.28f, 0.78f))
+        }
+        cornerMarks(x + 3f * scale, y + 3f * scale, w - 6f * scale, h - 6f * scale, scale, Color(0.55f, 0.16f, 0.12f, 0.92f))
+    }
+
+    private fun drawToken(button: HudButton) {
+        val scale = scene.scale
+        val kind = tokenKind(button)
+        val primary = primaryToken(button)
+        val lip = buttonLip(button)
+        val sink = tokenSink(button)
+        val held = button.enabled && button.id == heldButton && pointerOn(button)
+        val hover = button.enabled && button.id == hoverButton && !held
+        val pulse = pressPulse[button.id] ?: 0f
+        val x = button.x
+        val y = button.y
+        val w = button.w
+        val h = button.h
+        if (kind != TokenKind.MUTED) {
+            val drop = (4.5f * scale - sink * 0.4f).coerceAtLeast(1.2f)
+            shapes.color = Color(0.12f, 0.08f, 0.05f, if (held) 0.14f else 0.30f)
+            shapes.rect(x + 2f * scale, y - drop, w, h)
+        }
+        shapes.color = when (kind) {
+            TokenKind.MUTED -> Color(0.58f, 0.54f, 0.48f, 1f)
+            TokenKind.LACQUER -> Color(0.38f, 0.10f, 0.08f, 1f)
+            TokenKind.INK -> Color(0.16f, 0.12f, 0.09f, 1f)
+            TokenKind.WOOD -> if (primary) Color(0.42f, 0.22f, 0.10f, 1f) else Color(0.34f, 0.22f, 0.12f, 1f)
+        }
+        shapes.rect(x, y, w, h)
+        val faceY = y + lip - sink
+        val faceH = (h - lip).coerceAtLeast(8f)
+        shapes.color = when (kind) {
+            TokenKind.MUTED -> Color(0.78f, 0.75f, 0.70f, 1f)
+            TokenKind.LACQUER -> if (held) Color(0.42f, 0.12f, 0.10f, 1f) else Color(0.58f, 0.18f, 0.14f, 1f)
+            TokenKind.INK -> if (held) Color(0.22f, 0.16f, 0.12f, 1f) else Color(0.28f, 0.20f, 0.14f, 1f)
+            TokenKind.WOOD -> when {
+                held -> Color(0.78f, 0.66f, 0.46f, 1f)
+                hover -> Color(1f, 0.97f, 0.90f, 1f)
+                primary -> Color(0.96f, 0.88f, 0.68f, 1f)
+                else -> Color(0.96f, 0.91f, 0.80f, 1f)
+            }
+        }
+        shapes.rect(x + 1.5f * scale, faceY, w - 3f * scale, faceH - 1.5f * scale)
+        if (kind != TokenKind.MUTED && !held) {
+            shapes.color = when (kind) {
+                TokenKind.LACQUER -> Color(0.82f, 0.38f, 0.30f, 0.55f)
+                TokenKind.INK -> Color(0.55f, 0.42f, 0.28f, 0.45f)
+                else -> Color(1f, 0.98f, 0.93f, 0.72f)
+            }
+            val sheenH = (4f * scale).coerceAtLeast(2f)
+            shapes.rect(x + 4f * scale, faceY + faceH - sheenH - 3f * scale, w - 8f * scale, sheenH)
+        }
+        if (pulse > 0f && kind != TokenKind.MUTED) {
+            val alpha = (pulse / Hud.PRESS_SECONDS).coerceIn(0f, 1f) * 0.42f
+            shapes.color = Color(1f, 0.90f, 0.55f, alpha)
+            shapes.rect(x + 3f * scale, faceY + 2f * scale, w - 6f * scale, faceH - 4f * scale)
+        }
+        val rim = when {
+            kind == TokenKind.MUTED -> Color(0.42f, 0.38f, 0.34f, 1f)
+            kind == TokenKind.LACQUER || primary || hover -> Color(0.84f, 0.68f, 0.32f, 1f)
+            else -> Color(0.28f, 0.18f, 0.10f, 1f)
+        }
+        frame(x, y, w, h, (2f * scale).coerceAtLeast(1.4f), rim)
+        if (w > 18f && h > 18f) {
+            frame(
+                x + 4f * scale,
+                faceY + 3f * scale,
+                w - 8f * scale,
+                faceH - 7f * scale,
+                1.2f,
+                if (kind == TokenKind.WOOD) Color(0.70f, 0.52f, 0.26f, if (hover) 0.95f else 0.62f)
+                else Color(0.86f, 0.72f, 0.38f, 0.80f),
+            )
+        }
+        if (kind != TokenKind.MUTED) {
+            cornerMarks(
+                x + 5f * scale,
+                faceY + 4f * scale,
+                w - 10f * scale,
+                faceH - 9f * scale,
+                scale * 0.72f,
+                Color(0.62f, 0.18f, 0.12f, 0.85f),
+            )
+        }
+    }
+
+    private fun frame(x: Float, y: Float, w: Float, h: Float, thick: Float, color: Color) {
+        if (w <= thick * 2f || h <= thick * 2f) return
+        shapes.color = color
+        shapes.rect(x, y, w, thick)
+        shapes.rect(x, y + h - thick, w, thick)
+        shapes.rect(x, y, thick, h)
+        shapes.rect(x + w - thick, y, thick, h)
+    }
+
+    private fun cornerMarks(x: Float, y: Float, w: Float, h: Float, scale: Float, color: Color) {
+        val len = (11f * scale).coerceAtMost(w * 0.22f).coerceAtMost(h * 0.22f)
+        val thick = (2.1f * scale).coerceAtLeast(1.3f)
+        if (len < thick * 2f || w < len * 2f || h < len * 2f) return
+        shapes.color = color
+        shapes.rect(x, y, len, thick)
+        shapes.rect(x, y, thick, len)
+        shapes.rect(x + w - len, y, len, thick)
+        shapes.rect(x + w - thick, y, thick, len)
+        shapes.rect(x, y + h - thick, len, thick)
+        shapes.rect(x, y + h - len, thick, len)
+        shapes.rect(x + w - len, y + h - thick, len, thick)
+        shapes.rect(x + w - thick, y + h - len, thick, len)
+    }
+
+    private enum class TokenKind { WOOD, LACQUER, INK, MUTED }
+
+    private fun tokenKind(button: HudButton): TokenKind {
+        if (!button.enabled) return TokenKind.MUTED
+        if (button.id == "hex" || button.id == "ink" || button.id == "wash" || button.id == "seal") {
+            if (buttonActive(button)) return TokenKind.INK
+        }
+        if (buttonActive(button)) return TokenKind.LACQUER
+        return TokenKind.WOOD
+    }
+
+    private fun primaryToken(button: HudButton) = button.id == "turn" || button.id == "city-go"
+
+    private fun buttonLip(button: HudButton): Float =
+        (button.h * 0.18f).coerceIn(5f * scene.scale, 11f * scene.scale)
+
+    private fun tokenSink(button: HudButton): Float {
+        if (!button.enabled) return 0f
+        val pressing = button.id == heldButton && pointerOn(button)
+        val hovering = button.id == hoverButton && !pressing
+        return Hud.buttonSink(buttonLip(button), scene.scale, pressing, hovering, pressPulse[button.id] ?: 0f)
+    }
+
+    private fun pointerOn(button: HudButton): Boolean {
+        val yUp = (Gdx.graphics.height - Gdx.input.y).toFloat()
+        val x = Gdx.input.x.toFloat()
+        return x >= button.x && x <= button.x + button.w && yUp >= button.y && yUp <= button.y + button.h
+    }
+
+    private fun buttonAt(screenX: Int, screenY: Int): HudButton? {
+        val yUp = (Gdx.graphics.height - screenY).toFloat()
+        val x = screenX.toFloat()
+        return scene.buttons.firstOrNull { button ->
+            x >= button.x && x <= button.x + button.w && yUp >= button.y && yUp <= button.y + button.h
+        }
+    }
+
+    private fun decayPress() {
+        if (pressPulse.isEmpty()) return
+        val dt = Gdx.graphics.deltaTime.coerceAtMost(0.05f)
+        val entries = pressPulse.entries.iterator()
+        while (entries.hasNext()) {
+            val entry = entries.next()
+            val left = entry.value - dt
+            if (left <= 0f) entries.remove() else entry.setValue(left)
+        }
     }
 
     private fun drawPanelText() {
@@ -759,8 +931,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val w = layout.width + 36f
         val x = (Gdx.graphics.width - w) / 2f
         val y = Gdx.graphics.height - 118f
-        shapes.color = Color(0.97f, 0.94f, 0.86f, 1f)
-        shapes.rect(x, y - 8f, w, 40f)
+        drawPaper(HudRect(x, y - 8f, w, 40f), scene.scale)
     }
 
     private fun drawBattleText() {
@@ -1285,13 +1456,28 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val ordered = sites.sortedBy { labelRank(it) }
         for (site in ordered) {
             val p = project(site.x, site.y)
-            val tooClose = placed.any { hypot(it.first - p.x, it.second - (p.y - 18f)) < 72f }
+            val px = p.x
+            val py = p.y
+            val labelY = labelBaseline(site, py)
+            val tooClose = placed.any { hypot(it.first - px, it.second - labelY) < 72f }
             if (tooClose && site.id != selectedSite?.id) continue
             font.color = Color(0.12f, 0.09f, 0.07f, 1f)
             layout.setText(font, site.name)
-            font.draw(batch, site.name, p.x - layout.width / 2f, p.y - 16f)
-            placed += p.x to (p.y - 18f)
+            font.draw(batch, site.name, px - layout.width / 2f, labelY)
+            placed += px to labelY
         }
+    }
+
+    /** 城和关的图画得比格子高，名字抬到图上方，避免压在城楼和山崖上。 */
+    private fun labelBaseline(site: Site, siteScreenY: Float): Float {
+        val spriteH = when (site.kind) {
+            SiteKind.CITY -> cityWidth(site) * cityTexture.height / cityTexture.width.toFloat()
+            SiteKind.PASS -> passWidth() * passTexture.height / passTexture.width.toFloat()
+            SiteKind.PORT -> 0f
+        }
+        if (spriteH <= 0f) return siteScreenY - 16f
+        val top = projectWorld(site.x, worldY(site.y) + spriteH * 0.46f)
+        return maxOf(siteScreenY - 16f, top.y + 2f)
     }
 
     private fun labelRank(site: Site): Int = when {
@@ -1319,7 +1505,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun project(dataX: Float, dataY: Float): Vector3 {
-        cursor.set(dataX, worldY(dataY), 0f)
+        return projectWorld(dataX, worldY(dataY))
+    }
+
+    private fun projectWorld(worldX: Float, yWorld: Float): Vector3 {
+        cursor.set(worldX, yWorld, 0f)
         camera.project(cursor)
         return cursor
     }
@@ -1398,11 +1588,17 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         commandOpen = false
         refreshReach()
         selectedTerrain = cell?.terrain ?: TerrainField.terrainAt(dataX, dataY)
-        terrainPoint = if (selectedTerrain == Terrain.SEA) "图外是海" else "这一格没有城关"
+        terrainPoint = when {
+            Geo.neighborAt(dataX, dataY) -> "境外之地"
+            selectedTerrain == Terrain.SEA -> "图外是海"
+            else -> "这一格没有城关"
+        }
         hasPick = true
     }
 
     private fun press(id: String) {
+        val target = scene.buttons.find { it.id == id }
+        if (target == null || target.enabled) pressPulse[id] = Hud.PRESS_SECONDS
         if (id.startsWith("menu-")) {
             if (id != "menu-war" || cityMenu == "menu-war") wagonPick = WagonPick.NONE
             pendingCity = null
@@ -1855,8 +2051,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 downY = screenY
                 pointerX = screenX
                 pointerY = screenY
-                dragging = true
-                logDrag = overLog(screenX, screenY)
+                val hit = buttonAt(screenX, screenY)
+                heldButton = hit?.id
+                hoverButton = hit?.takeIf { it.enabled }?.id
+                dragging = hit == null
+                logDrag = hit == null && overLog(screenX, screenY)
                 logDragDy = 0f
             }
             if (Gdx.input.isTouched(0) && Gdx.input.isTouched(1)) {
@@ -1875,7 +2074,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 }
                 return true
             }
+            if (pointer == 0 && heldButton != null) {
+                val hit = buttonAt(screenX, screenY)
+                hoverButton = hit?.takeIf { it.enabled }?.id
+                pointerX = screenX
+                pointerY = screenY
+                return true
+            }
             if (!awaitingForce && pointer == 0 && dragging) {
+                hoverButton = null
                 if (logDrag) {
                     val line = 28f * scene.scale
                     if (line > 1f) {
@@ -1897,10 +2104,17 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
             if (pointer == 0 && hypot((screenX - downX).toFloat(), (screenY - downY).toFloat()) < 10f) onTap(screenX, screenY)
+            heldButton = null
+            hoverButton = buttonAt(screenX, screenY)?.takeIf { it.enabled }?.id
             if (awaitingForce) return true
             dragging = false
             logDrag = false
             return true
+        }
+
+        override fun mouseMoved(screenX: Int, screenY: Int): Boolean {
+            hoverButton = buttonAt(screenX, screenY)?.takeIf { it.enabled }?.id
+            return false
         }
 
         override fun scrolled(amountX: Float, amountY: Float): Boolean {

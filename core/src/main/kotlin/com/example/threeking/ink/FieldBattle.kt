@@ -291,7 +291,7 @@ object FieldRules {
 
     fun stepCost(terrain: Terrain, kind: TroopKind): Int? = when (terrain) {
         Terrain.ROAD -> 1
-        Terrain.PLAIN -> 2
+        Terrain.PLAIN, Terrain.GRASS -> 2
         Terrain.FOREST -> if (kind == TroopKind.CAVALRY) 4 else 3
         Terrain.HILL -> if (kind == TroopKind.CAVALRY) 4 else 3
         Terrain.FORD -> 3

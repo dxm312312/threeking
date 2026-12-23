@@ -13,6 +13,20 @@ import java.nio.ByteOrder
 
 class HudChromeTest {
     @Test
+    fun buttonSinkGivesPressFeel() {
+        val lip = 8f
+        val held = Hud.buttonSink(lip, 1f, held = true, hover = false, pulseLeft = 0f)
+        val idle = Hud.buttonSink(lip, 1f, held = false, hover = false, pulseLeft = 0f)
+        val hover = Hud.buttonSink(lip, 1f, held = false, hover = true, pulseLeft = 0f)
+        val pop = Hud.buttonSink(lip, 1f, held = false, hover = false, pulseLeft = Hud.PRESS_SECONDS / 2f)
+        assertTrue(held > lip * 0.5f)
+        assertEquals(0f, idle)
+        assertTrue(hover < 0f)
+        assertTrue(pop < held)
+        assertTrue(pop < 0f)
+    }
+
+    @Test
     fun cityMenuStartsWithParentsOnly() {
         val scene = play(1600f, 900f, "襄阳", "刘表", 3)
         assertEquals(listOf("内政", "人才", "军事"), Hud.cityGroups.map { it.label })
@@ -188,6 +202,7 @@ class HudChromeTest {
         val seats = Opening.seats.map { it.forceId to Names.forceOf(it.forceId) }
         val scene = Hud.scene(1600f, 900f, true, false, null, 1, "", seats)
         assertEquals(Hud.awaitHint(), scene.hint!!.text)
+        assertTrue(scene.hint!!.x >= 180f)
         assertTrue(scene.buttons.none { it.id == "turn" })
         assertEquals("曹操", scene.buttons.first { it.id == "force-cao" }.label)
         assertEquals("刘备", scene.buttons.first { it.id == "force-liu" }.label)

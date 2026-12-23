@@ -6,83 +6,76 @@ import kotlin.math.min
 
 /**
  * 建安年间的中国示意。坐标 0..1，西小东大，北小南大。
- * 海岸包住辽东、山东、江东和岭南；黄河走河套后在潼关折而东，长江出三峡东入海，汉水在夏口入江。
+ * 陆海轮廓按 262 年三国历史地图：西、北、南接到图框，东面是海，有渤海、山东半岛和辽东。
+ * 黄河走河套后入渤海，长江出三峡东入海，汉水在夏口入江。
  */
 object Geo {
-    val land: List<Pair<Float, Float>> = listOf(
-        0.02f to 0.24f, 0.06f to 0.12f, 0.16f to 0.06f, 0.30f to 0.04f, 0.46f to 0.04f,
-        0.62f to 0.05f, 0.76f to 0.04f, 0.90f to 0.06f, 0.97f to 0.12f, 0.93f to 0.18f,
-        0.82f to 0.16f, 0.76f to 0.20f, 0.84f to 0.24f, 0.93f to 0.30f, 0.86f to 0.36f,
-        0.94f to 0.44f, 0.97f to 0.56f, 0.92f to 0.66f, 0.88f to 0.78f, 0.76f to 0.88f,
-        0.62f to 0.95f, 0.48f to 0.99f, 0.34f to 0.97f, 0.22f to 0.92f, 0.12f to 0.84f,
-        0.06f to 0.72f, 0.03f to 0.58f, 0.03f to 0.42f, 0.02f to 0.30f,
-    )
-
     /** 河套向北，潼关折东，再入渤海。白马、官渡、孟津都压在这条线上。 */
     val yellow: List<Pair<Float, Float>> = listOf(
-        0.10f to 0.30f, 0.14f to 0.22f, 0.24f to 0.12f, 0.36f to 0.10f, 0.44f to 0.16f,
-        0.38f to 0.28f, 0.34f to 0.32f, 0.40f to 0.34f, 0.52f to 0.36f, 0.66f to 0.32f,
-        0.76f to 0.24f, 0.86f to 0.16f,
+        0.24f to 0.34f, 0.27f to 0.28f, 0.30f to 0.22f, 0.34f to 0.195f, 0.40f to 0.195f,
+        0.45f to 0.195f, 0.48f to 0.22f, 0.47f to 0.28f, 0.46f to 0.34f, 0.492f to 0.362f,
+        0.542f to 0.352f, 0.578f to 0.322f, 0.62f to 0.28f, 0.66f to 0.24f,
     )
 
     /** 自西向东，过江州、三峡、江陵，在夏口接汉水，再过赤壁、采石、京口入海。 */
     val yangtze: List<Pair<Float, Float>> = listOf(
-        0.10f to 0.80f, 0.20f to 0.78f, 0.30f to 0.78f, 0.38f to 0.74f, 0.46f to 0.72f,
-        0.54f to 0.72f, 0.60f to 0.66f, 0.68f to 0.68f, 0.76f to 0.64f, 0.86f to 0.58f,
-        0.94f to 0.56f,
+        0.26f to 0.64f, 0.352f to 0.612f, 0.418f to 0.598f, 0.462f to 0.588f, 0.50f to 0.575f,
+        0.538f to 0.572f, 0.562f to 0.562f, 0.578f to 0.582f, 0.618f to 0.588f, 0.65f to 0.57f,
+        0.688f to 0.542f, 0.732f to 0.512f, 0.74f to 0.518f,
     )
 
     /** 汉中以南东流，经襄阳北侧，在夏口入江。 */
     val han: List<Pair<Float, Float>> = listOf(
-        0.24f to 0.56f, 0.34f to 0.60f, 0.48f to 0.64f, 0.60f to 0.66f,
+        0.382f to 0.490f, 0.44f to 0.52f, 0.50f to 0.53f, 0.562f to 0.562f,
     )
 
     data class Peak(val x: Float, val y: Float, val scale: Float)
 
     /** 祁连、阴山、陇山、秦岭、太行、大巴、三峡、南岭。关口留在山脊的缺口上。 */
     val peaks: List<Peak> = listOf(
-        Peak(0.08f, 0.14f, 0.9f), Peak(0.14f, 0.12f, 0.8f),
-        Peak(0.28f, 0.08f, 0.8f), Peak(0.36f, 0.08f, 0.75f),
-        Peak(0.12f, 0.28f, 0.9f), Peak(0.20f, 0.26f, 0.85f),
-        Peak(0.20f, 0.44f, 1.0f), Peak(0.22f, 0.44f, 0.85f), Peak(0.32f, 0.44f, 0.8f), Peak(0.40f, 0.46f, 0.85f),
-        Peak(0.50f, 0.12f, 0.9f), Peak(0.50f, 0.20f, 0.85f), Peak(0.48f, 0.28f, 0.8f),
-        Peak(0.16f, 0.58f, 0.9f), Peak(0.32f, 0.62f, 0.9f),
-        Peak(0.34f, 0.72f, 0.75f), Peak(0.40f, 0.78f, 0.75f),
-        Peak(0.08f, 0.64f, 1.0f), Peak(0.08f, 0.76f, 1.05f), Peak(0.12f, 0.84f, 0.9f),
-        Peak(0.34f, 0.90f, 0.8f), Peak(0.50f, 0.94f, 0.85f),
-        Peak(0.66f, 0.54f, 0.7f),
+        Peak(0.16f, 0.22f, 0.9f), Peak(0.22f, 0.20f, 0.8f),
+        Peak(0.30f, 0.16f, 0.85f), Peak(0.38f, 0.14f, 0.8f), Peak(0.46f, 0.13f, 0.8f),
+        Peak(0.34f, 0.12f, 0.8f), Peak(0.42f, 0.11f, 0.75f),
+        Peak(0.26f, 0.32f, 0.9f), Peak(0.32f, 0.30f, 0.85f),
+        Peak(0.34f, 0.44f, 1.0f), Peak(0.38f, 0.44f, 0.85f), Peak(0.44f, 0.45f, 0.8f), Peak(0.50f, 0.44f, 0.85f),
+        Peak(0.52f, 0.20f, 0.9f), Peak(0.53f, 0.26f, 0.85f), Peak(0.52f, 0.32f, 0.8f),
+        Peak(0.36f, 0.52f, 0.9f), Peak(0.42f, 0.54f, 0.9f),
+        Peak(0.44f, 0.60f, 0.75f), Peak(0.48f, 0.62f, 0.75f),
+        Peak(0.22f, 0.62f, 1.0f), Peak(0.20f, 0.72f, 1.05f), Peak(0.24f, 0.80f, 0.9f),
+        Peak(0.46f, 0.78f, 0.8f), Peak(0.56f, 0.80f, 0.85f),
+        Peak(0.66f, 0.56f, 0.7f),
     )
 
     /** 画在底图上的山脊。缺口留给潼关、阳平、武关、剑阁。 */
     val ridges: List<List<Pair<Float, Float>>> = listOf(
-        listOf(0.06f to 0.14f, 0.16f to 0.12f),
-        listOf(0.26f to 0.08f, 0.38f to 0.08f),
-        listOf(0.10f to 0.28f, 0.18f to 0.26f),
-        listOf(0.18f to 0.44f, 0.26f to 0.44f),
-        listOf(0.34f to 0.44f, 0.42f to 0.46f),
-        listOf(0.50f to 0.10f, 0.50f to 0.22f),
-        listOf(0.48f to 0.26f, 0.48f to 0.32f),
-        listOf(0.14f to 0.56f, 0.18f to 0.60f),
-        listOf(0.30f to 0.62f, 0.34f to 0.64f),
-        listOf(0.32f to 0.70f, 0.36f to 0.74f),
-        listOf(0.38f to 0.76f, 0.42f to 0.80f),
-        listOf(0.06f to 0.62f, 0.10f to 0.84f),
-        listOf(0.32f to 0.90f, 0.52f to 0.94f),
-        listOf(0.64f to 0.52f, 0.68f to 0.56f),
+        listOf(0.14f to 0.22f, 0.24f to 0.20f),
+        listOf(0.32f to 0.12f, 0.44f to 0.11f),
+        listOf(0.24f to 0.32f, 0.32f to 0.30f),
+        listOf(0.34f to 0.44f, 0.40f to 0.44f),
+        listOf(0.46f to 0.44f, 0.52f to 0.45f),
+        listOf(0.52f to 0.18f, 0.53f to 0.28f),
+        listOf(0.52f to 0.30f, 0.52f to 0.34f),
+        listOf(0.34f to 0.50f, 0.38f to 0.54f),
+        listOf(0.40f to 0.54f, 0.44f to 0.56f),
+        listOf(0.43f to 0.59f, 0.47f to 0.61f),
+        listOf(0.47f to 0.61f, 0.50f to 0.63f),
+        listOf(0.20f to 0.60f, 0.24f to 0.80f),
+        listOf(0.44f to 0.78f, 0.58f to 0.80f),
+        listOf(0.64f to 0.54f, 0.68f to 0.58f),
     )
 
     data class Lake(val x: Float, val y: Float, val rx: Float, val ry: Float)
 
     val lakes: List<Lake> = listOf(
-        Lake(0.50f, 0.74f, 0.030f, 0.016f),
-        Lake(0.66f, 0.78f, 0.022f, 0.014f),
+        Lake(0.52f, 0.63f, 0.028f, 0.018f),
+        Lake(0.64f, 0.60f, 0.022f, 0.016f),
     )
 
     /** 栈道穿秦岭、剑阁一带的山脊，格子中心能落到栈道上。 */
     val plank: List<Pair<Pair<Float, Float>, Pair<Float, Float>>> = listOf(
-        (0.18f to 0.42f) to (0.24f to 0.46f),
-        (0.14f to 0.56f) to (0.18f to 0.60f),
-        (0.32f to 0.70f) to (0.36f to 0.74f),
+        (0.36f to 0.44f) to (0.40f to 0.47f),
+        (0.32f to 0.52f) to (0.34f to 0.54f),
+        (0.43f to 0.59f) to (0.47f to 0.61f),
     )
 
     private val perm = IntArray(512).also { table ->
@@ -116,28 +109,15 @@ object Geo {
         return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
     }
 
-    fun onLand(x: Float, y: Float): Boolean {
-        val poly = land
-        var inside = false
-        var j = poly.lastIndex
-        for (i in poly.indices) {
-            val xi = poly[i].first
-            val yi = poly[i].second
-            val xj = poly[j].first
-            val yj = poly[j].second
-            val cross = (yi > y) != (yj > y)
-            if (cross && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside
-            j = i
-        }
-        return inside
-    }
+    fun onLand(x: Float, y: Float): Boolean = LandMask.landAt(x, y) && !LandMask.neighborAt(x, y)
 
-    /** 岸线略作起伏，避免看出是一根折线。判定和着色用同一个函数。 */
-    fun landAt(x: Float, y: Float): Boolean {
-        val jx = (noise(x * 6.5f, y * 6.5f) - 0.5f) * 0.016f
-        val jy = (noise(x * 6.5f + 19f, y * 6.5f) - 0.5f) * 0.012f
-        return onLand(x + jx, y + jy)
-    }
+    fun onNeighbor(x: Float, y: Float): Boolean = LandMask.neighborAt(x, y)
+
+    /** 中原可行走陆地。轮廓取 262 年三国历史地图的陆海格子。 */
+    fun landAt(x: Float, y: Float): Boolean = onLand(x, y)
+
+    /** 塞北、西域羌地、交趾和朝鲜。已经算进中原的点不再算邻境。 */
+    fun neighborAt(x: Float, y: Float): Boolean = onNeighbor(x, y) && !onLand(x, y)
 
     fun distToChain(x: Float, y: Float, chain: List<Pair<Float, Float>>): Float {
         var best = 9f

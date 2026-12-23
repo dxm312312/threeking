@@ -57,8 +57,8 @@ object SchemeRules {
         if (wet) return SchemeGate(Scheme.FIRE, false, false, "邻河、渡口或海上不能火攻。", "邻水")
         return when (terrain) {
             Terrain.FOREST -> SchemeGate(Scheme.FIRE, true, true, "", "")
-            Terrain.PLAIN, Terrain.HILL -> SchemeGate(Scheme.FIRE, true, false, "", "")
-            else -> SchemeGate(Scheme.FIRE, false, false, "火攻要在林、丘或平原。", "地形")
+            Terrain.PLAIN, Terrain.GRASS, Terrain.HILL -> SchemeGate(Scheme.FIRE, true, false, "", "")
+            else -> SchemeGate(Scheme.FIRE, false, false, "火攻要在林、丘、平原或草原。", "地形")
         }
     }
 

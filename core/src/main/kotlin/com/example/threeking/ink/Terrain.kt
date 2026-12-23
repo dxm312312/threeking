@@ -5,6 +5,7 @@ import kotlin.math.min
 
 enum class Terrain(val label: String) {
     PLAIN("平原"),
+    GRASS("草原"),
     ROAD("道路"),
     FOREST("森林"),
     HILL("丘陵"),
@@ -19,11 +20,17 @@ object TerrainField {
     data class Seg(val ax: Float, val ay: Float, val bx: Float, val by: Float)
 
     var roads: List<Seg> = emptyList()
+        set(value) {
+            field = value
+            roadBuckets = null
+        }
     var ports: List<Pair<Float, Float>> = emptyList()
+    private var roadBuckets: Array<MutableList<Seg>>? = null
 
     private const val YELLOW_W = 0.012f
     private const val YANGTZE_W = 0.014f
     private const val HAN_W = 0.008f
+    private const val ROAD_GRID = 48
 
     fun terrainAt(x: Float, y: Float): Terrain {
         if (!Geo.landAt(x, y)) return Terrain.SEA
@@ -43,13 +50,23 @@ object TerrainField {
         if (peak < 0.052f) return Terrain.HILL
         if (nearRoad(x, y)) return Terrain.ROAD
         if (forested(x, y)) return Terrain.FOREST
+        if (grassland(x, y)) return Terrain.GRASS
         return Terrain.PLAIN
     }
 
     private fun forested(x: Float, y: Float): Boolean {
         val south = y > Geo.chainY(Geo.yangtze, x) + 0.02f && Geo.noise(x * 28f, y * 28f) > 0.42f
-        val shu = x < 0.30f && y > 0.60f && Geo.noise(x * 22f, y * 22f) > 0.48f
+        val shu = x < 0.38f && y > 0.52f && Geo.noise(x * 22f, y * 22f) > 0.48f
         return south || shu
+    }
+
+    /** 凉州、河套和北边塞外是草原。河北、中原仍是平原。 */
+    private fun grassland(x: Float, y: Float): Boolean {
+        val west = x < 0.36f && y < 0.40f
+        val ordos = x in 0.28f..0.50f && y < Geo.chainY(Geo.yellow, x) - 0.012f
+        val frontier = y < 0.16f && x > 0.46f
+        if (!west && !ordos && !frontier) return false
+        return Geo.noise(x * 10f, y * 10f) > 0.30f
     }
 
     private fun nearestPeak(x: Float, y: Float): Float {
@@ -62,10 +79,38 @@ object TerrainField {
     }
 
     private fun nearRoad(x: Float, y: Float): Boolean {
-        for (seg in roads) {
-            if (Geo.distToSeg(x, y, seg.ax, seg.ay, seg.bx, seg.by) < 0.008f) return true
+        val buckets = roadBuckets ?: buildRoadBuckets().also { roadBuckets = it }
+        val qx = (x * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
+        val qy = (y * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
+        for (dy in -1..1) {
+            for (dx in -1..1) {
+                val ix = qx + dx
+                val iy = qy + dy
+                if (ix !in 0 until ROAD_GRID || iy !in 0 until ROAD_GRID) continue
+                for (seg in buckets[iy * ROAD_GRID + ix]) {
+                    if (Geo.distToSeg(x, y, seg.ax, seg.ay, seg.bx, seg.by) < 0.008f) return true
+                }
+            }
         }
         return false
+    }
+
+    private fun buildRoadBuckets(): Array<MutableList<Seg>> {
+        val buckets = Array(ROAD_GRID * ROAD_GRID) { mutableListOf<Seg>() }
+        for (seg in roads) {
+            val minX = minOf(seg.ax, seg.bx) - 0.01f
+            val maxX = maxOf(seg.ax, seg.bx) + 0.01f
+            val minY = minOf(seg.ay, seg.by) - 0.01f
+            val maxY = maxOf(seg.ay, seg.by) + 0.01f
+            val x0 = (minX * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
+            val x1 = (maxX * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
+            val y0 = (minY * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
+            val y1 = (maxY * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
+            for (iy in y0..y1) {
+                for (ix in x0..x1) buckets[iy * ROAD_GRID + ix] += seg
+            }
+        }
+        return buckets
     }
 
     private fun nearPort(x: Float, y: Float, reach: Float): Boolean {

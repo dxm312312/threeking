@@ -47,22 +47,19 @@ object SiteIO {
 
 object Names {
     val region: Map<String, String> = mapOf(
+        "sili" to "司隶",
+        "yu" to "豫州",
+        "yan" to "兖州",
+        "xu" to "徐州",
+        "qing" to "青州",
+        "liang" to "凉州",
+        "bing" to "并州",
         "ji" to "冀州",
         "you" to "幽州",
-        "bing" to "并州",
-        "yan" to "兖州",
-        "yu" to "豫州",
-        "xu" to "徐州",
-        "sili" to "司隶",
-        "nanyang" to "南阳",
-        "liang" to "凉州",
-        "hanzhong" to "汉中",
-        "yi" to "益州",
-        "jing" to "荆州",
         "yang" to "扬州",
+        "jing" to "荆州",
+        "yi" to "益州",
         "jiao" to "交州",
-        "liaodong" to "辽东",
-        "nanzhong" to "南中",
     )
 
     val force: Map<String, String> = mapOf(
