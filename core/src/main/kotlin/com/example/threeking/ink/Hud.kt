@@ -3,7 +3,7 @@ package com.example.threeking.ink
 /**
  * 屏幕上的按钮和提示。坐标是像素，y 向上。
  * 除结束回合外，命令都在右侧牌匾里：先见父级，点开才在左边展开子级。
- * 城池只出内政、人才、军事。自己的将领才出战斗。结束回合单独留在左下。
+ * 城池出内政、人才、军事、将领。自己的将领才出战斗。结束回合单独留在左下。
  * 底栏和牌匾都不透光。城池信息和将领信息分开放，不同时出现。
  */
 data class HudButton(
@@ -122,6 +122,11 @@ object Hud {
                 "equip" to "装备",
             ),
         ),
+        CityGroup(
+            "menu-officers",
+            "将领",
+            emptyList(),
+        ),
     )
 
     val battleGroups = listOf(
@@ -196,7 +201,7 @@ object Hud {
         }
         for ((_, label) in styleCommands) append(label)
         append("所属人口粮草金钱士兵城墙设施守将兵力士气统率位置在无在城武将执行先点一名再")
-        append("民夫兵马将领不带")
+        append("民夫兵马将领不带点一名看属性忠诚")
         append("计策火攻水攻埋伏夜袭邻水地形要贴河要林丘水上已交战后勤城外")
         append("0123456789")
         append("建安五年官渡")
@@ -357,7 +362,7 @@ object Hud {
         val bh = buttonHeight(scale)
         val parentW = groups.maxOf { buttonWidth(it.label, scale) }
         val open = groups.find { it.id == openMenu }
-        val childW = open?.commands?.maxOf { buttonWidth(it.second, scale) } ?: 0f
+        val childW = open?.commands?.maxOfOrNull { buttonWidth(it.second, scale) } ?: 0f
         val right = screenW - margin
         val parentX = right - parentW
         val childX = parentX - gap - childW
@@ -407,16 +412,16 @@ object Hud {
         confirmEnabled: Boolean,
     ): InfoBlock {
         val room = (leftLimit - gap - margin).coerceAtLeast(180f * scale)
-        val width = (300f * scale).coerceIn(280f * scale, 320f * scale).coerceAtMost(room)
+        val width = (340f * scale).coerceIn(300f * scale, 380f * scale).coerceAtMost(room)
         val inner = width - 28f * scale
-        val per = (inner / (22f * scale)).toInt().coerceAtLeast(6)
+        val per = (inner / (20f * scale)).toInt().coerceAtLeast(8)
         fun rows(text: String) = ((text.length + per - 1) / per).coerceAtLeast(1)
-        var lineH = 32f * scale
+        var lineH = 30f * scale
         var count = rows(heading)
         for (line in info) count += rows(line)
         val cols = when {
-            names.size > 8 -> 4
-            names.size > 4 -> 2
+            names.size > 8 -> 3
+            names.size > 3 -> 2
             else -> 1
         }
         val nameRows = if (names.isEmpty()) 0 else (names.size + cols - 1) / cols
@@ -439,7 +444,7 @@ object Hud {
         }
         if (textH + namesH + confirmH + pad > avail) {
             val roomForText = (avail - namesH - confirmH - pad - 20f * scale).coerceAtLeast(count * 18f * scale)
-            lineH = (roomForText / count).coerceIn(18f * scale, lineH)
+            lineH = (roomForText / count).coerceIn(22f * scale, lineH)
             textH = count * lineH + 20f * scale
         }
         val height = (textH + namesH + confirmH + pad).coerceAtMost(avail)

@@ -3,10 +3,12 @@ package com.example.threeking.ink
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 
-/** 俯视记号。城、关、港、部队、后勤都按地面同一视角来画。 */
+/** 城和关用原来的贴图。港、部队、后勤仍按俯视记号来画。 */
 object MapMarks {
-    const val CITY_ASPECT = 1f
-    const val PASS_ASPECT = 1f
+    /** `assets/map/city.png` 是 768×465。 */
+    const val CITY_ASPECT = 465f / 768f
+    /** `assets/map/pass.png` 是 768×534。 */
+    const val PASS_ASPECT = 534f / 768f
 
     fun city(shapes: ShapeRenderer, cx: Float, cy: Float, width: Float, capital: Boolean, wear: Float) {
         val wall = Color(0.62f - 0.10f * wear, 0.50f - 0.12f * wear, 0.34f - 0.08f * wear, 1f)

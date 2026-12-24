@@ -39,6 +39,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var titleFont: BitmapFont
     private var mapTexture: Texture? = null
     private lateinit var mountainTextures: Array<Texture>
+    private lateinit var cityTexture: Texture
+    private lateinit var passTexture: Texture
 
     private var showHex = false
     private var selectedSite: Site? = null
@@ -115,6 +117,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             Texture(Gdx.files.internal("map/mountain-${index + 1}.png")).also {
                 it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
             }
+        }
+        cityTexture = Texture(Gdx.files.internal("map/city.png")).also {
+            it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        }
+        passTexture = Texture(Gdx.files.internal("map/pass.png")).also {
+            it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         }
         shotDir = shotDirectory(args)
         sites = SiteIO.parse(Gdx.files.internal("map/sites.json").readString("UTF-8"))
@@ -194,6 +202,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         titleFont.dispose()
         mapTexture?.dispose()
         mountainTextures.forEach { it.dispose() }
+        cityTexture.dispose()
+        passTexture.dispose()
     }
 
     private fun bakeSync() {
@@ -293,12 +303,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.projectionMatrix = camera.combined
         batch.begin()
         paintMountains()
+        paintPasses()
+        paintCityMarks()
         batch.end()
         shapes.projectionMatrix = camera.combined
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         paintSites()
-        paintPasses()
-        paintCityMarks()
         if (inPlay) paintArmies()
         if (inPlay) paintFieldBands()
         paintCityBanners()
@@ -454,23 +464,26 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.color = Color.WHITE
     }
 
-    /** 关隘画成山口城门，按原图比例铺在格子上。 */
+    /** 关隘铺原来的山口城门图，按原图比例落在格子上。 */
     private fun passWidth(): Float = grid.size * 1.36f
 
     private fun paintPasses() {
         val ground = atlas ?: return
+        val aspect = passTexture.height / passTexture.width.toFloat()
         for (site in sites) {
             if (site.kind != SiteKind.PASS) continue
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
             val width = passWidth()
+            val height = width * aspect
             val stock = campaign?.stocks?.get(site.id)
             val max = (stock?.wallMax ?: CityWorks.wallMax(site.kind, site.tier)).coerceAtLeast(1)
             val hp = stock?.walls?.firstOrNull() ?: max
-            val wear = 1f - hp.toFloat() / max
             val drawW = if (hp > 0) width else width * 0.72f
-            MapMarks.pass(shapes, cell.x, worldY(cell.y), drawW, wear, hp > 0)
+            val drawH = if (hp > 0) height else height * 0.72f
+            batch.draw(passTexture, cell.x - drawW / 2f, worldY(cell.y) - drawH / 2f, drawW, drawH)
         }
+        batch.color = Color.WHITE
     }
 
     private fun drawWallLabels() {
@@ -690,17 +703,23 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
     }
 
-    /** 大城铺开占地，普通城同一座方城，只是更小。城墙画在图里，不再在外面另贴。 */
+    /** 大城铺开占地，普通城同一座城图，只是更小。城墙画在图里，不再在外面另贴。 */
     private fun cityWidth(site: Site): Float = grid.size * if (site.tier <= 1) 2.55f else 1.7f
 
     private fun paintCityMarks() {
         val ground = atlas ?: return
+        val aspect = cityTexture.height / cityTexture.width.toFloat()
         for (site in sites) {
             if (site.kind != SiteKind.CITY) continue
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
-            MapMarks.city(shapes, cell.x, worldY(cell.y), cityWidth(site), site.tier <= 1, cityWear(site))
+            val width = cityWidth(site)
+            val height = width * aspect
+            val wear = cityWear(site)
+            batch.color = Color(1f, 1f - 0.22f * wear, 1f - 0.30f * wear, 1f)
+            batch.draw(cityTexture, cell.x - width / 2f, worldY(cell.y) - height / 2f, width, height)
         }
+        batch.color = Color.WHITE
     }
 
     private fun cityWear(site: Site): Float {
@@ -717,7 +736,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val center = ground.hexOf(site.id) ?: continue
             val cell = grid.at(center.q, center.r) ?: continue
             val width = if (site.kind == SiteKind.CITY) cityWidth(site) else passWidth()
-            val height = width * if (site.kind == SiteKind.CITY) MapMarks.CITY_ASPECT else MapMarks.PASS_ASPECT
+            val height = width * if (site.kind == SiteKind.CITY) {
+                cityTexture.height / cityTexture.width.toFloat()
+            } else {
+                passTexture.height / passTexture.width.toFloat()
+            }
             val cx = cell.x
             val cy = worldY(cell.y)
             shapes.color = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
@@ -1020,7 +1043,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
     }
 
-    private fun cityFacts(state: FieldState, site: Site, mine: Boolean): List<String> {
+    private fun cityFacts(state: FieldState, site: Site): List<String> {
         val owner = Names.forceOf(state.holds[site.id]?.forceId)
         val stock = state.stocks[site.id]
         val lines = ArrayList<String>()
@@ -1044,11 +1067,20 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val name = chief.leaderId?.let { state.fighters[it]?.name } ?: "守军"
             lines += "守将$name、兵力${guard.sumOf { it.soldiers }}"
         }
-        if (!mine) return lines
+        return lines
+    }
+
+    private fun officerFacts(state: FieldState, site: Site): List<String> {
         val people = CityOrder.present(state, site.id, state.humanId)
-        lines += if (people.isEmpty()) "在城武将 无" else "在城武将"
+        if (people.isEmpty()) return listOf("在城武将 无")
         val shown = viewedOfficer?.let { id -> people.find { it.id == id } }
-        if (shown != null) lines += Season.card(shown)
+        if (shown != null) return Season.card(shown)
+        val lines = ArrayList<String>()
+        lines += "点一名将领看属性"
+        for (fighter in people) {
+            lines += "${fighter.name} 统${fighter.lead} 武${fighter.war} 智${fighter.intellect}"
+            lines += "政${fighter.politics} 魅${fighter.charm} 忠诚${fighter.loyaltyScore}"
+        }
         return lines
     }
 
@@ -1895,6 +1927,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val officers = if (showCity && state != null && site != null) CityOrder.present(state, site.id, state.humanId) else emptyList()
         if (viewedOfficer != null && officers.none { it.id == viewedOfficer }) viewedOfficer = null
         if (cityPick != null && officers.none { it.id == cityPick }) cityPick = null
+        val showOfficers = showCity && (
+            cityMenu == "menu-officers" || pendingCity?.let { it in CityOrder.needsOfficer } == true
+        )
         val heading = when {
             band != null && band.supply -> "后勤"
             band != null && state != null -> officerName(state, band)
@@ -1903,7 +1938,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         val info = when {
             band != null && state != null -> unitFacts(state, band)
-            site != null && state != null -> cityFacts(state, site, showCity)
+            showOfficers && state != null && site != null -> officerFacts(state, site)
+            site != null && state != null -> cityFacts(state, site)
             else -> emptyList()
         }
         scene = Hud.scene(
@@ -1924,7 +1960,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             } else null,
             schemeButtons = if (ownOfficer && band != null) schemeButtons(band) else null,
             siegeReady = if (ownOfficer && state != null && band != null) FieldRules.siegeReady(state, band) else true,
-            names = officers.map { it.id to it.name },
+            names = if (showOfficers) officers.map { it.id to it.name } else emptyList(),
             confirm = showCity && pendingCity != null,
             confirmEnabled = pendingCity?.let { CityOrder.canRun(it, cityPick) } == true,
             awaitingMap = awaitingMap,
