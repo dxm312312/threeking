@@ -307,6 +307,56 @@ class HudChromeTest {
         assertTrue(ready.buttons.first { it.id == "city-go" }.enabled)
     }
 
+    @Test
+    fun crowdedCityCardKeepsTextAndNamesApart() {
+        val info = listOf(
+            "所属 曹操",
+            "人口 6000    粮草 2500",
+            "金钱 1500    士兵 800",
+            "城墙 东160 南160",
+            "城墙 西160 北160",
+            "设施 农田1 市场1",
+            "设施 兵营1 工坊0",
+            "守将曹操、兵力9000",
+            "在城武将",
+            "曹操  统96  武72  智91",
+            "政94  魅96  忠诚100",
+        )
+        val names = listOf(
+            "cao" to "曹操",
+            "xia" to "夏侯惇",
+            "dun" to "夏侯渊",
+            "yu" to "荀彧",
+            "jia" to "郭嘉",
+            "liao" to "张辽",
+            "chu" to "许褚",
+            "dian" to "典韦",
+            "xu" to "徐晃",
+            "huang" to "张郃",
+        )
+        val scene = Hud.scene(
+            1600f, 900f, false, true, "许昌", 1, "曹操", emptyList(), "menu-civil",
+            info = info,
+            names = names,
+            confirm = true,
+            confirmEnabled = false,
+        )
+        val parent = scene.buttons.first { it.id == "menu-civil" }
+        assertEquals(10, scene.buttons.count { it.id.startsWith("officer-") })
+        assertEquals(info, scene.lines.map { it.text })
+        assertTrue(scene.lines.all { it.x + it.wrapWidth <= parent.x + 0.5f })
+        for (line in scene.lines + listOf(scene.cityTitle!!)) {
+            for (button in scene.buttons.filter { it.id.startsWith("officer-") || it.id == "city-go" }) {
+                val apart = line.y - 26f >= button.y + button.h - 0.5f || button.y >= line.y + 4f
+                assertTrue("${line.text} 和 ${button.label} 叠在一起", apart)
+            }
+        }
+        val turn = scene.turnLine!!
+        assertTrue(turn.y <= 900f - 120f)
+        assertNoOverlap(scene.buttons)
+        assertOnScreen(scene, 1600f, 900f)
+    }
+
     private fun play(
         width: Float,
         height: Float,

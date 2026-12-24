@@ -413,8 +413,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (!scene.inPlay && !holdingInput() && hasPick) drawPanelText()
         font.color = Color(0.16f, 0.12f, 0.08f, 1f)
         titleFont.color = Color(0.16f, 0.12f, 0.08f, 1f)
-        titleFont.draw(batch, "建安五年", 28f, sh - 28f)
-        if (!holdingInput()) font.draw(batch, "官渡", 36f, sh - 64f)
+        titleFont.draw(batch, "建安五年", 28f, sh - 34f)
+        if (!holdingInput()) font.draw(batch, "官渡", 36f, sh - 70f)
         if (scene.inPlay) drawBattleText()
         font.data.setScale(scene.scale)
         drawHudWords()
@@ -542,14 +542,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val x = sx / n
             val y = sy / n
             val left = when (side) {
-                0 -> x + 6f
-                2 -> x - layout.width - 6f
+                0 -> x + 16f
+                2 -> x - layout.width - 16f
                 else -> x - layout.width / 2f
             }
             val base = when {
-                count == 1 -> y + layout.height + 8f
-                side == 3 -> y + layout.height + 4f
-                side == 1 -> y - 4f
+                count == 1 -> y + layout.height + 14f
+                side == 3 -> y + layout.height + 12f
+                side == 1 -> y - 12f
                 else -> y + layout.height / 2f
             }
             font.draw(batch, text, left, base)
@@ -733,7 +733,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (holdingInput()) {
             drawPaper(HudRect(12f, screenH - 52f, 156f, 44f), scene.scale)
         } else {
-            drawPaper(HudRect(12f, screenH - 78f, 168f, 70f), scene.scale)
+            drawPaper(HudRect(12f, screenH - 94f, 176f, 86f), scene.scale)
         }
     }
 
@@ -1006,17 +1006,18 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val stock = state.stocks[site.id]
         val lines = ArrayList<String>()
         lines += "所属 $owner"
-        lines += "人口 ${stock?.population ?: 0}"
-        lines += "粮草 ${stock?.food ?: 0}"
-        lines += "金钱 ${stock?.gold ?: 0}"
-        lines += "士兵 ${stock?.soldiers ?: 0}"
-        val wall = if (stock == null || stock.walls.isEmpty()) {
-            "无"
+        lines += "人口 ${stock?.population ?: 0}    粮草 ${stock?.food ?: 0}"
+        lines += "金钱 ${stock?.gold ?: 0}    士兵 ${stock?.soldiers ?: 0}"
+        if (stock == null || stock.walls.isEmpty()) {
+            lines += "城墙 无"
+        } else if (stock.walls.size == 1) {
+            lines += "城墙 关墙${stock.walls[0]}"
         } else {
-            stock.walls.mapIndexed { index, hp -> "${CityWorks.wallName(stock.walls.size, index)}$hp" }.joinToString(" ")
+            lines += "城墙 东${stock.walls[0]} 南${stock.walls[1]}"
+            lines += "城墙 西${stock.walls[2]} 北${stock.walls[3]}"
         }
-        lines += "城墙 $wall"
-        lines += "设施 农田${stock?.farm ?: 0} 市场${stock?.market ?: 0} 兵营${stock?.barracks ?: 0} 工坊${stock?.workshop ?: 0}"
+        lines += "设施 农田${stock?.farm ?: 0} 市场${stock?.market ?: 0}"
+        lines += "设施 兵营${stock?.barracks ?: 0} 工坊${stock?.workshop ?: 0}"
         val guard = state.bands.filter { it.inside && it.siteId == site.id && it.soldiers > 0 }
         if (guard.isEmpty()) lines += "守将 无"
         else {
@@ -1495,9 +1496,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             SiteKind.PASS -> passWidth() * passTexture.height / passTexture.width.toFloat()
             SiteKind.PORT -> 0f
         }
-        if (spriteH <= 0f) return siteScreenY - 16f
+        if (spriteH <= 0f) return siteScreenY - 22f
         val top = projectWorld(site.x, worldY(site.y) + spriteH * 0.46f)
-        return maxOf(siteScreenY - 16f, top.y + 2f)
+        return maxOf(siteScreenY - 22f, top.y + 12f)
     }
 
     private fun labelRank(site: Site): Int = when {
@@ -1560,24 +1561,38 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val dataX = cursor.x
         val dataY = 1f - cursor.y
         val cell = grid.atWorld(dataX, dataY)
-        val fromHex = cell?.let { spot -> atlas?.siteAt(spot.q, spot.r)?.let { byId[it] } }
-        if (cell != null && fromHex != null) {
+        val ground = atlas
+        val fromHex = if (ground == null) {
+            cell?.let { spot -> atlas?.siteAt(spot.q, spot.r)?.let { byId[it] } }
+        } else {
+            SitePick.at(
+                dataX,
+                dataY,
+                sites,
+                ground,
+                grid,
+                cityTexture.height / cityTexture.width.toFloat(),
+                passTexture.height / passTexture.width.toFloat(),
+            )
+        }
+        if (fromHex != null) {
             val state = campaign
             val selected = state?.bands?.find { it.id == selectedBandId && it.forceId == state.humanId }
             val enemyCity = state?.holds?.get(fromHex.id)?.forceId?.let { it != state.humanId } == true
-            if (nextScheme != null && selected != null && enemyCity &&
-                FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)
+            val cityHex = cell ?: ground?.hexOf(fromHex.id)?.let { grid.at(it.q, it.r) }
+            if (nextScheme != null && selected != null && enemyCity && cityHex != null &&
+                FieldRules.hexDist(selected.q, selected.r, cityHex.q, cityHex.r) <= attackRange(selected)
             ) {
                 campaign = state.note("计策不攻城。")
                 return
             }
-            if (nextSiege && selected != null && enemyCity &&
-                FieldRules.hexDist(selected.q, selected.r, cell.q, cell.r) <= attackRange(selected)
+            if (nextSiege && selected != null && enemyCity && cityHex != null &&
+                FieldRules.hexDist(selected.q, selected.r, cityHex.q, cityHex.r) <= attackRange(selected)
             ) {
                 campaign = state.note("围攻不攻城。")
                 return
             }
-            pickSite(fromHex, cell.terrain)
+            pickSite(fromHex, cityHex?.terrain ?: TerrainField.terrainAt(fromHex.x, fromHex.y))
             return
         }
         if (playBattle && cell != null) {
@@ -1697,17 +1712,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         campaign?.let { state ->
             campaign = state.copy(humanId = forceId, log = (listOf("你是${Names.forceOf(forceId)}，人在${seat.city}。") + state.log).takeLast(18))
         }
-        selectedSite = site
         selectedBandId = null
         namedOfficer = null
-        inspected = false
-        commandOpen = false
-        hasPick = true
-        menuSiteId = null
         cityMenu = null
         wagonPick = WagonPick.NONE
         closeCityOrder()
-        refreshReach()
+        pickSite(site, grid.atWorld(site.x, site.y)?.terrain ?: Terrain.PLAIN)
         lookAt(site)
         layoutButtons()
         Gdx.app.log("InkMap", "对准 ${site.name}")

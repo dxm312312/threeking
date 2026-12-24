@@ -290,9 +290,14 @@ object Hud {
     ): PlayBar {
         val buttons = ArrayList<HudButton>()
         val who = forceName.ifBlank { "你" }
-        val turn = HudText(turnLine(season, who), margin, screenH - 108f * scale, screenW * 0.42f)
+        val turn = HudText(turnLine(season, who), margin, screenH - 128f * scale, screenW * 0.42f)
         val logW = (screenW * 0.42f).coerceAtMost(640f * scale)
-        val logH = (280f * scale).coerceAtMost(screenH * 0.4f)
+        val crowded = info.size >= 6 || names.size > 4
+        val logH = if (crowded) {
+            (168f * scale).coerceAtMost(screenH * 0.22f)
+        } else {
+            (280f * scale).coerceAtMost(screenH * 0.4f)
+        }
         val logSlot = HudRect(0f, 0f, logW, logH)
         val hint = HudText(playHint(), margin, logH - 12f * scale, logW - margin * 2)
         val bar = logSlot
@@ -328,7 +333,7 @@ object Hud {
         }
         val limit = column?.panel?.x ?: (screenW - margin)
         val facts = if (heading != null && (info.isNotEmpty() || groups.isEmpty())) {
-            infoBlock(scale, margin, gap, bar.h, limit, screenH - 132f * scale, heading, info, names, confirm, confirmEnabled)
+            infoBlock(scale, margin, gap, bar.h, limit, screenH - 152f * scale, heading, info, names, confirm, confirmEnabled)
         } else {
             null
         }
@@ -407,37 +412,59 @@ object Hud {
         confirmEnabled: Boolean,
     ): InfoBlock {
         val room = (leftLimit - gap - margin).coerceAtLeast(180f * scale)
-        val width = (420f * scale).coerceAtMost(room)
-        val inner = width - 24f * scale
+        val width = (500f * scale).coerceAtMost(room)
+        val inner = width - 28f * scale
         val per = (inner / (22f * scale)).toInt().coerceAtLeast(6)
         fun rows(text: String) = ((text.length + per - 1) / per).coerceAtLeast(1)
-        val lineH = 28f * scale
+        var lineH = 32f * scale
         var count = rows(heading)
         for (line in info) count += rows(line)
-        val cols = if (names.size > 4) 2 else 1
+        val cols = when {
+            names.size > 8 -> 3
+            names.size > 4 -> 2
+            else -> 1
+        }
         val nameRows = if (names.isEmpty()) 0 else (names.size + cols - 1) / cols
-        val nameH = buttonHeight(scale)
-        val namesH = if (nameRows == 0) 0f else nameRows * nameH + (nameRows - 1) * gap
-        val confirmH = if (confirm) nameH + gap else 0f
-        val height = (count * lineH + 16f * scale + namesH + confirmH + if (namesH + confirmH > 0f) 8f * scale else 0f)
-            .coerceAtMost((ceiling - floor - gap).coerceAtLeast(lineH))
+        val avail = (ceiling - floor - gap).coerceAtLeast(lineH)
+        var textH = count * lineH + 20f * scale
+        var nameH = buttonHeight(scale)
+        fun namesBlock(h: Float) = if (nameRows == 0) 0f else nameRows * h + (nameRows - 1) * gap
+        fun confirmBlock(h: Float) = if (confirm) h + gap else 0f
+        var namesH = namesBlock(nameH)
+        var confirmH = confirmBlock(nameH)
+        var pad = if (namesH + confirmH > 0f) 12f * scale else 8f * scale
+        if (textH + namesH + confirmH + pad > avail && (nameRows > 0 || confirm)) {
+            val roomForButtons = (avail - textH - pad).coerceAtLeast(36f * scale)
+            val rows = nameRows + if (confirm) 1 else 0
+            nameH = ((roomForButtons - (rows - 1).coerceAtLeast(0) * gap) / rows.coerceAtLeast(1))
+                .coerceIn(36f * scale, buttonHeight(scale))
+            namesH = namesBlock(nameH)
+            confirmH = confirmBlock(nameH)
+            pad = if (namesH + confirmH > 0f) 12f * scale else 8f * scale
+        }
+        if (textH + namesH + confirmH + pad > avail) {
+            val roomForText = (avail - namesH - confirmH - pad - 20f * scale).coerceAtLeast(count * 26f * scale)
+            lineH = (roomForText / count).coerceIn(26f * scale, lineH)
+            textH = count * lineH + 20f * scale
+        }
+        val height = (textH + namesH + confirmH + pad).coerceAtMost(avail)
         val bottom = floor + gap
         val panel = HudRect(margin, bottom, width, height)
-        var baseline = bottom + height - 12f * scale
-        val title = HudText(heading, margin + 12f * scale, baseline, inner)
+        var baseline = bottom + height - 14f * scale
+        val title = HudText(heading, margin + 14f * scale, baseline, inner)
         baseline -= rows(heading) * lineH
         val lines = info.map { line ->
-            val text = HudText(line, margin + 12f * scale, baseline, inner)
+            val text = HudText(line, margin + 14f * scale, baseline, inner)
             baseline -= rows(line) * lineH
             text
         }
         val buttons = ArrayList<HudButton>()
-        val colW = if (cols == 1) inner else (inner - gap) / 2f
-        val nameBottom = bottom + 8f * scale + confirmH
+        val colW = if (cols == 1) inner else (inner - gap * (cols - 1)) / cols
+        val nameBottom = bottom + 10f * scale + confirmH
         names.forEachIndexed { index, (id, label) ->
             val col = index % cols
             val row = index / cols
-            val x = margin + 12f * scale + col * (colW + gap)
+            val x = margin + 14f * scale + col * (colW + gap)
             val y = nameBottom + (nameRows - 1 - row) * (nameH + gap)
             if (y >= bottom && y + nameH <= bottom + height) {
                 buttons += HudButton("officer-$id", label, x, y, colW, nameH)
@@ -447,8 +474,8 @@ object Hud {
             buttons += HudButton(
                 "city-go",
                 "执行",
-                margin + 12f * scale,
-                bottom + 8f * scale,
+                margin + 14f * scale,
+                bottom + 10f * scale,
                 inner,
                 nameH,
                 enabled = confirmEnabled,

@@ -396,9 +396,10 @@ object Season {
         val trait = traitName(fighter.trait)
         val brief = fighter.bio.take(42)
         return listOf(
-            "${fighter.name} 统${fighter.lead} 武${fighter.war} 智${fighter.intellect} 政${fighter.politics} 魅${fighter.charm}",
-            "经验 统${fighter.leadXp} 武${fighter.warXp} 智${fighter.intellectXp} 政${fighter.politicsXp} 魅${fighter.charmXp} 忠诚${fighter.loyaltyScore}",
-            "特技$trait。$brief",
+            "${fighter.name}  统${fighter.lead}  武${fighter.war}  智${fighter.intellect}",
+            "政${fighter.politics}  魅${fighter.charm}  忠诚${fighter.loyaltyScore}",
+            "经验 统${fighter.leadXp} 武${fighter.warXp} 智${fighter.intellectXp} 政${fighter.politicsXp} 魅${fighter.charmXp}",
+            "特技 $trait。$brief",
         )
     }
 
