@@ -56,7 +56,20 @@ OpenGameArt 和 itch.io 的授权不统一。同一站上有 CC0，也有 CC-BY�
 
 ## 头像
 
-名册和将领牌上的头像是淡彩水墨胸像，宣纸底。没有用光荣《三国志》原画，也没有用旧安卓工程里的油画像和圆圈占位。图在 `assets/portraits/`。八方主公和有原文外貌的人各有一张独像，其余人按性别、年纪和文武使用 `generic-civil.jpg`、`generic-war.jpg`、`generic-old.jpg`、`generic-youth.jpg`、`generic-woman.jpg`、`generic-woman-war.jpg`。
+名册、将领牌和点开的部队信息左侧用淡彩水墨胸像，宣纸底。没有用光荣《三国志》原画，也没有用旧安卓工程里的油画像和圆圈占位。图在 `assets/portraits/`，一共 56 张：50 张独像，6 张通用像。
+
+独像给八方主公，以及 `internal/officers/officers.json` 里外貌不是「原文未写容貌」开头的人。文件名和武将 `id` 相同，例如 `cao_cao.jpg`。`portrait` 写成这个文件名。
+
+其余人 `portrait` 仍是空的，画面按下面落到通用像：
+
+| 文件 | 谁用 |
+| --- | --- |
+| `generic-woman-war.jpg` | 女子，武力满 70 |
+| `generic-woman.jpg` | 其他女子 |
+| `generic-old.jpg` | 男子，按 200 年计算满 55 岁 |
+| `generic-youth.jpg` | 男子，按 200 年计算 22 岁及以下 |
+| `generic-war.jpg` | 其他男子，武力比政治高 8 及以上 |
+| `generic-civil.jpg` | 其余男子 |
 
 ## 音效
 
