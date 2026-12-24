@@ -198,6 +198,17 @@ class HudChromeTest {
     }
 
     @Test
+    fun bakeWaitHidesForcePicker() {
+        val seats = Opening.seats.map { it.forceId to Names.forceOf(it.forceId) }
+        val waiting = Hud.scene(1600f, 900f, true, false, null, 1, "", seats, awaitingMap = true)
+        assertEquals(Hud.bakeHint(), waiting.hint!!.text)
+        assertTrue(waiting.buttons.isEmpty())
+        val failed = Hud.scene(1600f, 900f, true, false, null, 1, "", seats, bakeFailed = true)
+        assertEquals(Hud.bakeFailedHint(), failed.hint!!.text)
+        assertTrue(failed.buttons.none { it.id.startsWith("force-") })
+    }
+
+    @Test
     fun forcePickerUsesWholeNames() {
         val seats = Opening.seats.map { it.forceId to Names.forceOf(it.forceId) }
         val scene = Hud.scene(1600f, 900f, true, false, null, 1, "", seats)

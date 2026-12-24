@@ -147,6 +147,10 @@ object Hud {
 
     fun awaitHint() = "选一方势力。选完会对准主公所在的城。"
 
+    fun bakeHint() = "底图烘焙中。"
+
+    fun bakeFailedHint() = "底图烘焙失败。"
+
     fun browseHint() = "拖动平移，滚轮缩放。点格子看地形，点城关看名字。"
 
     fun turnLine(season: Int, forceName: String) = "第${season}旬，${forceName}的回合"
@@ -180,6 +184,8 @@ object Hud {
     fun requiredText(): String = buildString {
         append(playHint())
         append(awaitHint())
+        append(bakeHint())
+        append(bakeFailedHint())
         append(browseHint())
         append("结束回合")
         append(turnLine(12, "你"))
@@ -216,7 +222,10 @@ object Hud {
         names: List<Pair<String, String>> = emptyList(),
         confirm: Boolean = false,
         confirmEnabled: Boolean = true,
+        awaitingMap: Boolean = false,
+        bakeFailed: Boolean = false,
     ): HudScene {
+        if (awaitingMap || bakeFailed) return bakeWait(screenW, screenH, bakeFailed)
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
         val scale = uiScale(screenH)
         val gap = 8f * scale
@@ -471,6 +480,15 @@ object Hud {
         val left = buttons.minOf { it.x } - 8f * scale
         panels += HudRect(left, y - 8f * scale, screenW - margin - left + 8f * scale, bh + 16f * scale)
         return buttons
+    }
+
+    private fun bakeWait(screenW: Float, screenH: Float, failed: Boolean): HudScene {
+        val scale = uiScale(screenH)
+        val hintH = 64f * scale
+        val hintX = 196f
+        val hint = HudText(if (failed) bakeFailedHint() else bakeHint(), hintX, screenH - 28f * scale, screenW - hintX - 24f * scale)
+        val hintPanel = HudRect(0f, screenH - hintH, screenW, hintH)
+        return HudScene(emptyList(), listOf(hintPanel), hint, null, null, null, scale, false)
     }
 
     private fun forcePicker(screenW: Float, screenH: Float, seats: List<Pair<String, String>>): HudScene {

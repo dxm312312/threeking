@@ -100,6 +100,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var xunDrawn = false
     private var running = true
     private var awaitingForce = false
+    private var awaitingMap = false
+    private var bakeFailed = false
     private var framed = false
     private var pendingForce: String? = null
     private val minZoom = 0.08f
@@ -135,9 +137,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             bakeSync()
             if (playBattle) openCampaign()
         } else {
+            awaitingMap = true
             bakeAsync()
         }
-        awaitingForce = playBattle && battleDir == null && xunDir == null && shotDir == null
+        awaitingForce = playBattle && battleDir == null && xunDir == null && shotDir == null && !awaitingMap
         Gdx.input.inputProcessor = Gestures()
         layoutButtons()
         Gdx.app.log("InkMap", "首帧可以画了")
@@ -216,11 +219,20 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 Gdx.app.postRunnable {
                     for (item in InkStyle.entries) upload(item, copyOf(pixmap))
                     pixmap.dispose()
+                    awaitingMap = false
                     Gdx.app.log("InkMap", "底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
                     if (playBattle) openCampaign()
+                    if (playBattle && battleDir == null && xunDir == null && shotDir == null) awaitingForce = true
+                    layoutButtons()
                 }
             } catch (error: Throwable) {
                 Gdx.app.error("InkMap", "底图烘焙失败", error)
+                Gdx.app.postRunnable {
+                    awaitingMap = false
+                    bakeFailed = true
+                    awaitingForce = false
+                    layoutButtons()
+                }
             }
         }.apply {
             name = "ink-bake"
@@ -280,7 +292,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         batch.end()
 
         shapes.projectionMatrix = camera.combined
-        val inPlay = playBattle && !awaitingForce
+        val inPlay = playBattle && !awaitingForce && mapReady()
+        if (!mapReady()) {
+            drawHud()
+            return
+        }
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
@@ -367,6 +383,17 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (inPlay) drawTroopTags()
         batch.end()
 
+        drawHud()
+    }
+
+    private fun mapReady() = textures[style] != null && !awaitingMap && !bakeFailed
+
+    private fun holdingInput() = awaitingForce || awaitingMap || bakeFailed || !mapReady()
+
+    private fun drawHud() {
+        val sh = Gdx.graphics.height.toFloat()
+        hudCamera.setToOrtho(false, Gdx.graphics.width.toFloat(), sh)
+        hudCamera.update()
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
@@ -375,12 +402,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         drawHudChrome(sh)
         shapes.end()
 
+        batch.projectionMatrix = hudCamera.combined
         batch.begin()
-        if (!scene.inPlay && !awaitingForce && hasPick) drawPanelText()
+        if (!scene.inPlay && !holdingInput() && hasPick) drawPanelText()
         font.color = Color(0.16f, 0.12f, 0.08f, 1f)
         titleFont.color = Color(0.16f, 0.12f, 0.08f, 1f)
         titleFont.draw(batch, "建安五年", 28f, sh - 28f)
-        if (!awaitingForce) font.draw(batch, "官渡", 36f, sh - 64f)
+        if (!holdingInput()) font.draw(batch, "官渡", 36f, sh - 64f)
         if (scene.inPlay) drawBattleText()
         font.data.setScale(scene.scale)
         drawHudWords()
@@ -701,7 +729,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun drawHudChrome(screenH: Float) {
-        if (!scene.inPlay && !awaitingForce && hasPick) drawPanel()
+        if (!scene.inPlay && !holdingInput() && hasPick) drawPanel()
         for (panel in scene.panels) drawPaper(panel, scene.scale)
         drawYearPlate(screenH)
         drawTurnPlate()
@@ -710,7 +738,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun drawYearPlate(screenH: Float) {
-        if (awaitingForce) {
+        if (holdingInput()) {
             drawPaper(HudRect(12f, screenH - 52f, 156f, 44f), scene.scale)
         } else {
             drawPaper(HudRect(12f, screenH - 78f, 168f, 70f), scene.scale)
@@ -1527,7 +1555,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         for (panel in scene.panels) {
             if (screenX.toFloat() in panel.x..panel.x + panel.w && yUp.toFloat() in panel.y..panel.y + panel.h) return
         }
-        if (awaitingForce) return
+        if (holdingInput()) return
         if (playBattle) {
             val token = bandAt(screenX, screenY)
             if (token != null) {
@@ -1661,13 +1689,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             "train", "govern", "explore", "envoy",
             "recruit", "drill", "build", "craft", "haul", "wagon", "stock", "drop",
             "save", "load", "roster", "next", "search", "employ", "equip",
-            -> if (playBattle && !awaitingForce) pressBattle(id)
+            -> if (playBattle && !awaitingForce && mapReady()) pressBattle(id)
             else -> if (id.startsWith("force-")) chooseForce(id.removePrefix("force-"))
         }
         layoutButtons()
     }
 
     private fun chooseForce(forceId: String) {
+        if (!mapReady()) return
         val seat = Opening.seat(forceId) ?: return
         val site = byId[seat.siteId] ?: return
         pendingForce = forceId
@@ -1845,7 +1874,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             screenW = width,
             screenH = height,
             awaitingForce = awaitingForce,
-            inPlay = playBattle && !awaitingForce,
+            inPlay = playBattle && !awaitingForce && mapReady(),
             cityName = if (showCity) site?.name else null,
             season = state?.season ?: 1,
             forceName = state?.let { Names.forceOf(it.humanId) } ?: pendingForce?.let { Names.forceOf(it) }.orEmpty(),
@@ -1862,6 +1891,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             names = officers.map { it.id to it.name },
             confirm = showCity && pendingCity != null,
             confirmEnabled = pendingCity?.let { CityOrder.canRun(it, cityPick) } == true,
+            awaitingMap = awaitingMap,
+            bakeFailed = bakeFailed,
         )
     }
 
@@ -2069,7 +2100,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (Gdx.input.isTouched(0) && Gdx.input.isTouched(1) && pinchStart > 1f) {
                 val dist = pointerDistance()
                 if (dist > 1f) {
-                    if (!awaitingForce) camera.zoom = (pinchZoom * pinchStart / dist).coerceIn(minZoom, maxZoom)
+                    if (!holdingInput()) camera.zoom = (pinchZoom * pinchStart / dist).coerceIn(minZoom, maxZoom)
                     clampCamera()
                 }
                 return true
@@ -2081,7 +2112,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 pointerY = screenY
                 return true
             }
-            if (!awaitingForce && pointer == 0 && dragging) {
+            if (!holdingInput() && pointer == 0 && dragging) {
                 hoverButton = null
                 if (logDrag) {
                     val line = 28f * scene.scale
@@ -2106,7 +2137,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (pointer == 0 && hypot((screenX - downX).toFloat(), (screenY - downY).toFloat()) < 10f) onTap(screenX, screenY)
             heldButton = null
             hoverButton = buttonAt(screenX, screenY)?.takeIf { it.enabled }?.id
-            if (awaitingForce) return true
+            if (holdingInput()) return true
             dragging = false
             logDrag = false
             return true
@@ -2118,7 +2149,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
 
         override fun scrolled(amountX: Float, amountY: Float): Boolean {
-            if (awaitingForce) return true
+            if (holdingInput()) return true
             if (overLog(Gdx.input.x, Gdx.input.y)) {
                 logScroll = (logScroll + amountY.toInt()).coerceAtLeast(0)
                 return true
