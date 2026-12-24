@@ -413,6 +413,8 @@ object FieldPlay {
                 bio = item.optString("bio"),
                 trait = if (item.isNull("trait")) null else item.optString("trait").ifEmpty { null },
                 loyaltyScore = Season.loyaltyScoreOf(item.optString("loyaltyType", "稳健")),
+                gender = item.optString("gender", "男").ifEmpty { "男" },
+                portrait = item.optString("portrait"),
             )
         }
         return list

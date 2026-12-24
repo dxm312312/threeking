@@ -47,6 +47,7 @@ data class HudScene(
     val scale: Float,
     val inPlay: Boolean,
     val lines: List<HudText> = emptyList(),
+    val portraitSlot: HudRect? = null,
 ) {
     companion object {
         val EMPTY = HudScene(emptyList(), emptyList(), null, null, null, null, 1f, false)
@@ -288,6 +289,7 @@ object Hud {
         briefing: Boolean = false,
         hintLine: String? = null,
         logFilter: String = "全部",
+        showPortrait: Boolean = false,
     ): HudScene {
         if (awaitingMap || bakeFailed) return bakeWait(screenW, screenH, bakeFailed)
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
@@ -307,7 +309,7 @@ object Hud {
         }
         val playing = playBar(
             screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle,
-            warCommands, schemeButtons, siegeReady, names, confirm, confirmEnabled, hintLine, logFilter,
+            warCommands, schemeButtons, siegeReady, names, confirm, confirmEnabled, hintLine, logFilter, showPortrait,
         )
         buttons += playing.buttons
         panels += playing.panels
@@ -321,6 +323,7 @@ object Hud {
             scale,
             true,
             playing.lines,
+            playing.portraitSlot,
         )
     }
 
@@ -332,6 +335,7 @@ object Hud {
         val cityTitle: HudText?,
         val logSlot: HudRect,
         val lines: List<HudText>,
+        val portraitSlot: HudRect?,
     )
 
     private fun playBar(
@@ -355,6 +359,7 @@ object Hud {
         confirmEnabled: Boolean,
         hintLine: String?,
         logFilter: String,
+        showPortrait: Boolean,
     ): PlayBar {
         val buttons = ArrayList<HudButton>()
         val who = forceName.ifBlank { "你" }
@@ -407,7 +412,7 @@ object Hud {
         }
         val limit = column?.panel?.x ?: (screenW - margin)
         val facts = if (heading != null && (info.isNotEmpty() || groups.isEmpty())) {
-            infoBlock(scale, margin, gap, bar.y + bar.h, limit, screenH - 152f * scale, heading, info, names, confirm, confirmEnabled)
+            infoBlock(scale, margin, gap, bar.y + bar.h, limit, screenH - 152f * scale, heading, info, names, confirm, confirmEnabled, showPortrait)
         } else {
             null
         }
@@ -416,7 +421,7 @@ object Hud {
             panels += facts.panel
         }
         val title = facts?.title ?: column?.title
-        return PlayBar(buttons, panels, hint, turn, title, logSlot, facts?.lines ?: emptyList())
+        return PlayBar(buttons, panels, hint, turn, title, logSlot, facts?.lines ?: emptyList(), facts?.portraitSlot)
     }
 
     private data class CommandColumn(val buttons: List<HudButton>, val panel: HudRect, val title: HudText?)
@@ -470,6 +475,7 @@ object Hud {
         val title: HudText?,
         val lines: List<HudText>,
         val buttons: List<HudButton>,
+        val portraitSlot: HudRect? = null,
     )
 
     private fun infoBlock(
@@ -484,10 +490,15 @@ object Hud {
         names: List<Pair<String, String>>,
         confirm: Boolean,
         confirmEnabled: Boolean,
+        showPortrait: Boolean = false,
     ): InfoBlock {
         val room = (leftLimit - gap - margin).coerceAtLeast(180f * scale)
         val width = (340f * scale).coerceIn(300f * scale, 380f * scale).coerceAtMost(room)
-        val inner = width - 28f * scale
+        val face = if (showPortrait) 84f * scale else 0f
+        val faceGap = if (showPortrait) 10f * scale else 0f
+        val fullInner = width - 28f * scale
+        val inner = fullInner - face - faceGap
+        val textX = margin + 14f * scale + face + faceGap
         val per = (inner / (20f * scale)).toInt().coerceAtLeast(8)
         fun rows(text: String) = ((text.length + per - 1) / per).coerceAtLeast(1)
         var lineH = 30f * scale
@@ -501,6 +512,7 @@ object Hud {
         val nameRows = if (names.isEmpty()) 0 else (names.size + cols - 1) / cols
         val avail = (ceiling - floor - gap).coerceAtLeast(lineH)
         var textH = count * lineH + 20f * scale
+        if (showPortrait) textH = textH.coerceAtLeast(face * 4f / 3f + 20f * scale)
         var nameH = buttonHeight(scale)
         fun namesBlock(h: Float) = if (nameRows == 0) 0f else nameRows * h + (nameRows - 1) * gap
         fun confirmBlock(h: Float) = if (confirm) h + gap else 0f
@@ -525,15 +537,21 @@ object Hud {
         val bottom = floor + gap
         val panel = HudRect(margin, bottom, width, height)
         var baseline = bottom + height - 14f * scale
-        val title = HudText(heading, margin + 14f * scale, baseline, inner)
+        val title = HudText(heading, textX, baseline, inner)
         baseline -= rows(heading) * lineH
         val lines = info.map { line ->
-            val text = HudText(line, margin + 14f * scale, baseline, inner)
+            val text = HudText(line, textX, baseline, inner)
             baseline -= rows(line) * lineH
             text
         }
+        val portraitSlot = if (showPortrait) {
+            val h = face * 4f / 3f
+            HudRect(margin + 14f * scale, bottom + height - 14f * scale - h, face, h)
+        } else {
+            null
+        }
         val buttons = ArrayList<HudButton>()
-        val colW = if (cols == 1) inner else (inner - gap * (cols - 1)) / cols
+        val colW = if (cols == 1) fullInner else (fullInner - gap * (cols - 1)) / cols
         val nameBottom = bottom + 10f * scale + confirmH
         names.forEachIndexed { index, (id, label) ->
             val col = index % cols
@@ -550,12 +568,12 @@ object Hud {
                 "执行",
                 margin + 14f * scale,
                 bottom + 10f * scale,
-                inner,
+                fullInner,
                 nameH,
                 enabled = confirmEnabled,
             )
         }
-        return InfoBlock(panel, title, lines, buttons)
+        return InfoBlock(panel, title, lines, buttons, portraitSlot)
     }
 
     private fun styleRow(

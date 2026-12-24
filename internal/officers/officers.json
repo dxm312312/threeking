@@ -265,7 +265,7 @@
         120
       ],
       "appearance": "细眼长髯，中等身材。常服或铠甲，佩剑。神态机敏，笑里带锋。",
-      "portrait": ""
+      "portrait": "cao_cao.jpg"
     },
     {
       "id": "cao_chun",
@@ -541,7 +541,7 @@
         111
       ],
       "appearance": "黄须，体格壮，善骑射。",
-      "portrait": ""
+      "portrait": "cao_zhang.jpg"
     },
     {
       "id": "cao_zhen",
@@ -1203,7 +1203,7 @@
         120
       ],
       "appearance": "口吃。原文未写五官，常写他每说一次自己都要重复。后来是披甲的统帅。",
-      "portrait": ""
+      "portrait": "deng_ai.jpg"
     },
     {
       "id": "deng_xian",
@@ -1336,7 +1336,7 @@
         58
       ],
       "appearance": "身材雄壮，使双铁戟。原文强调其力大，未细写眉目。",
-      "portrait": ""
+      "portrait": "dian_wei.jpg"
     },
     {
       "id": "ding_feng",
@@ -1645,7 +1645,7 @@
         120
       ],
       "appearance": "体胖，声音粗，服饰僭越。西凉装束。",
-      "portrait": ""
+      "portrait": "dong_zhuo.jpg"
     },
     {
       "id": "du_yu",
@@ -1866,7 +1866,7 @@
         83
       ],
       "appearance": "锦衣，铃铛，披发或戴冠，形象剽悍。原文突出豪奢，不写五官细节。",
-      "portrait": ""
+      "portrait": "gan_ning.jpg"
     },
     {
       "id": "gao_gan",
@@ -2132,7 +2132,7 @@
         77
       ],
       "appearance": "年轻将领，相貌端正，常随关羽。原文未逐项写眉目。",
-      "portrait": ""
+      "portrait": "guan_ping.jpg"
     },
     {
       "id": "guan_xing",
@@ -2179,7 +2179,7 @@
         102
       ],
       "appearance": "年轻将领，继承关羽的英气。原文未细写眉目。",
-      "portrait": ""
+      "portrait": "guan_xing.jpg"
     },
     {
       "id": "guan_yu",
@@ -2232,7 +2232,7 @@
         118
       ],
       "appearance": "身长九尺，髯长二尺，面如重枣，唇若涂脂，丹凤眼，卧蚕眉。绿袍，骑赤兔，提青龙偃月刀。",
-      "portrait": ""
+      "portrait": "guan_yu.jpg"
     },
     {
       "id": "guo_huai",
@@ -2927,7 +2927,7 @@
         67
       ],
       "appearance": "老将，须发斑白。水战装束，背上有杖伤。",
-      "portrait": ""
+      "portrait": "huang_gai.jpg"
     },
     {
       "id": "huang_quan",
@@ -3021,7 +3021,7 @@
         91
       ],
       "appearance": "须发斑白的老将，臂力仍健，开硬弓。常披甲骑战。",
-      "portrait": ""
+      "portrait": "huang_zhong.jpg"
     },
     {
       "id": "huang_zu",
@@ -4163,7 +4163,7 @@
         84
       ],
       "appearance": "年轻将领，眉目英武。原文未细写。",
-      "portrait": ""
+      "portrait": "ling_tong.jpg"
     },
     {
       "id": "liu_ba",
@@ -4258,7 +4258,7 @@
         120
       ],
       "appearance": "身长七尺五寸，两耳垂肩，双手过膝，目能自顾其耳，面如冠玉，唇若涂脂。",
-      "portrait": ""
+      "portrait": "liu_bei.jpg"
     },
     {
       "id": "liu_biao",
@@ -4308,7 +4308,7 @@
         120
       ],
       "appearance": "原文未写容貌。年长州牧，衣冠华贵，神情犹豫。",
-      "portrait": ""
+      "portrait": "liu_biao.jpg"
     },
     {
       "id": "liu_cong",
@@ -4710,7 +4710,7 @@
         117
       ],
       "appearance": "原文未写容貌。宽厚中年州牧，缺少英气。",
-      "portrait": ""
+      "portrait": "liu_zhang.jpg"
     },
     {
       "id": "lu_bu",
@@ -4760,7 +4760,7 @@
         97
       ],
       "appearance": "身材雄伟，头戴金冠，披百花袍，使方天画戟，骑赤兔马。",
-      "portrait": ""
+      "portrait": "lu_bu.jpg"
     },
     {
       "id": "lu_fan",
@@ -4945,7 +4945,7 @@
         119
       ],
       "appearance": "书生模样，年轻，后来披甲仍带文气。",
-      "portrait": ""
+      "portrait": "lu_xun.jpg"
     },
     {
       "id": "lu_zhi",
@@ -5037,7 +5037,7 @@
         92
       ],
       "appearance": "面如傅粉，唇若抹朱，腰细膀宽，声雄力猛。狮盔兽带，骑战，使长枪。",
-      "portrait": ""
+      "portrait": "ma_chao.jpg"
     },
     {
       "id": "ma_dai",
@@ -5131,7 +5131,7 @@
         95
       ],
       "appearance": "眉间有白毛。文士装束。",
-      "portrait": ""
+      "portrait": "ma_liang.jpg"
     },
     {
       "id": "ma_su",
@@ -5229,7 +5229,7 @@
         120
       ],
       "appearance": "原文未写容貌。西凉老将，须发已苍，骑装。",
-      "portrait": ""
+      "portrait": "ma_teng.jpg"
     },
     {
       "id": "ma_tie",
@@ -5893,7 +5893,7 @@
         65
       ],
       "appearance": "浓眉掀鼻，黑面短髯，形容古怪。衣着随便。",
-      "portrait": ""
+      "portrait": "pang_tong.jpg"
     },
     {
       "id": "peng_yang",
@@ -6149,7 +6149,7 @@
         57
       ],
       "appearance": "松形鹤骨，器宇不凡。水镜先生，道装或深衣。",
-      "portrait": ""
+      "portrait": "sima_hui.jpg"
     },
     {
       "id": "sima_shi",
@@ -6344,7 +6344,7 @@
         120
       ],
       "appearance": "美姿颜，笑声爽朗。少年披甲，骑战。",
-      "portrait": ""
+      "portrait": "sun_ce.jpg"
     },
     {
       "id": "sun_huan",
@@ -6434,7 +6434,7 @@
         120
       ],
       "appearance": "广额阔面，虎体熊腰。披甲，使刀。",
-      "portrait": ""
+      "portrait": "sun_jian.jpg"
     },
     {
       "id": "sun_qian",
@@ -6533,7 +6533,7 @@
         120
       ],
       "appearance": "方颐大口，碧眼紫髯。少年君主，袍服鲜明。",
-      "portrait": ""
+      "portrait": "sun_quan.jpg"
     },
     {
       "id": "sun_shangxiang",
@@ -6578,7 +6578,7 @@
         84
       ],
       "appearance": "青年女子，能披甲，侍婢皆带刀。原文写其刚猛，不写花容。",
-      "portrait": ""
+      "portrait": "sun_shangxiang.jpg"
     },
     {
       "id": "taishi_ci",
@@ -6622,7 +6622,7 @@
         53
       ],
       "appearance": "猿臂善射，须发刚硬。弓马装束。",
-      "portrait": ""
+      "portrait": "taishi_ci.jpg"
     },
     {
       "id": "tao_qian",
@@ -6892,7 +6892,7 @@
         105
       ],
       "appearance": "面如重枣，目若朗星。武将装束，神情傲。",
-      "portrait": ""
+      "portrait": "wei_yan.jpg"
     },
     {
       "id": "wen_chou",
@@ -7169,7 +7169,7 @@
         91
       ],
       "appearance": "独眼。中箭后把眼珠吞下，仍回身放箭。披甲，使枪或刀。",
-      "portrait": ""
+      "portrait": "xiahou_dun.jpg"
     },
     {
       "id": "xiahou_yuan",
@@ -7255,7 +7255,7 @@
         57
       ],
       "appearance": "原文只写沉鱼落雁、闭月羞花，未写具体五官。青年女子，服饰华美。",
-      "portrait": ""
+      "portrait": "xiao_qiao.jpg"
     },
     {
       "id": "xin_pi",
@@ -7387,7 +7387,7 @@
         116
       ],
       "appearance": "身长八尺，腰大十围，容貌雄毅。使刀或双手搏杀。",
-      "portrait": ""
+      "portrait": "xu_chu.jpg"
     },
     {
       "id": "xu_huang",
@@ -7874,7 +7874,7 @@
         81
       ],
       "appearance": "须发皆白的老将，仍披甲。",
-      "portrait": ""
+      "portrait": "yan_yan.jpg"
     },
     {
       "id": "yang_ang",
@@ -8383,7 +8383,7 @@
         120
       ],
       "appearance": "容貌威严，服饰华贵。原文以四世三公的气度写他，不写伤疤。",
-      "portrait": ""
+      "portrait": "yuan_shao.jpg"
     },
     {
       "id": "yuan_shu",
@@ -8560,7 +8560,7 @@
         111
       ],
       "appearance": "身形不高，原文说其貌不扬而胆烈。披甲先登。",
-      "portrait": ""
+      "portrait": "yue_jin.jpg"
     },
     {
       "id": "zang_ba",
@@ -8652,7 +8652,7 @@
         99
       ],
       "appearance": "少年猛将，声雄，有张飞的粗豪。",
-      "portrait": ""
+      "portrait": "zhang_bao.jpg"
     },
     {
       "id": "zhang_fei",
@@ -8704,7 +8704,7 @@
         99
       ],
       "appearance": "身长八尺，豹头环眼，燕颔虎须，声若巨雷。使丈八蛇矛。",
-      "portrait": ""
+      "portrait": "zhang_fei.jpg"
     },
     {
       "id": "zhang_he",
@@ -8838,7 +8838,7 @@
         29
       ],
       "appearance": "黄巾，散发，手持符水。道人装束。",
-      "portrait": ""
+      "portrait": "zhang_jiao.jpg"
     },
     {
       "id": "zhang_liao",
@@ -8932,7 +8932,7 @@
         120
       ],
       "appearance": "原文未写容貌。道士装束与官服混用，神情沉静。",
-      "portrait": ""
+      "portrait": "zhang_lu.jpg"
     },
     {
       "id": "zhang_ni",
@@ -9061,7 +9061,7 @@
         63
       ],
       "appearance": "额镶头尖，鼻偃齿露，身短不满五尺，声若铜钟。",
-      "portrait": ""
+      "portrait": "zhang_song.jpg"
     },
     {
       "id": "zhang_xiu",
@@ -9288,7 +9288,7 @@
         110
       ],
       "appearance": "少年将军，白袍银枪。原文写其雄姿，未像关张那样逐项描眉。",
-      "portrait": ""
+      "portrait": "zhao_yun.jpg"
     },
     {
       "id": "zhen_ji",
@@ -9327,7 +9327,7 @@
         91
       ],
       "appearance": "原文写其美而有才，未逐项描画。贵族女子装束。",
-      "portrait": ""
+      "portrait": "zhen_ji.jpg"
     },
     {
       "id": "zhong_hui",
@@ -9462,7 +9462,7 @@
         77
       ],
       "appearance": "黑面虬髯，体格粗壮，常扛大刀随关羽。",
-      "portrait": ""
+      "portrait": "zhou_cang.jpg"
     },
     {
       "id": "zhou_fang",
@@ -9547,7 +9547,7 @@
         84
       ],
       "appearance": "身上创疤密布。猛将，不甚修边幅。",
-      "portrait": ""
+      "portrait": "zhou_tai.jpg"
     },
     {
       "id": "zhou_yu",
@@ -9596,7 +9596,7 @@
         77
       ],
       "appearance": "姿质风流，仪容秀丽。青年都督，羽扇或披甲，气度很足。",
-      "portrait": ""
+      "portrait": "zhou_yu.jpg"
     },
     {
       "id": "zhu_huan",
@@ -9759,7 +9759,7 @@
         90
       ],
       "appearance": "原文写其善使飞刀，装束与中原女将不同。",
-      "portrait": ""
+      "portrait": "zhu_rong.jpg"
     },
     {
       "id": "zhu_zhi",
@@ -9940,7 +9940,7 @@
         120
       ],
       "appearance": "身长八尺，面如冠玉，头戴纶巾，身披鹤氅，手持羽扇。气度从容。",
-      "portrait": ""
+      "portrait": "zhuge_liang.jpg"
     },
     {
       "id": "zhuge_zhan",
@@ -10062,7 +10062,7 @@
         19
       ],
       "appearance": "年方二八，色伎俱佳。歌舞妆束。",
-      "portrait": ""
+      "portrait": "diao_chan.jpg"
     },
     {
       "id": "xiahou_mao",
@@ -10768,7 +10768,7 @@
         99
       ],
       "appearance": "身长九尺，面黑睛黄，熊腰虎背。",
-      "portrait": ""
+      "portrait": "wang_shuang.jpg"
     },
     {
       "id": "zhang_nan",
@@ -11096,7 +11096,7 @@
         90
       ],
       "appearance": "身长丈二，身有鳞甲。",
-      "portrait": ""
+      "portrait": "wutu_gu.jpg"
     },
     {
       "id": "gao_xiang",
@@ -13053,7 +13053,7 @@
         112
       ],
       "appearance": "身长八尺。",
-      "portrait": ""
+      "portrait": "wen_yang.jpg"
     },
     {
       "id": "zhang_yang",

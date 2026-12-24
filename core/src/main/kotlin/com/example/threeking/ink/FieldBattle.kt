@@ -101,6 +101,8 @@ data class Fighter(
     val weapon: Kit = Kit(),
     val horse: Kit = Kit(),
     val relic: Kit = Kit(),
+    val gender: String = "男",
+    val portrait: String = "",
 )
 
 enum class Practice { LEAD, WAR, INTELLECT, POLITICS, CHARM }

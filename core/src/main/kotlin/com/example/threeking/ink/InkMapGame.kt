@@ -41,6 +41,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var mountainTextures: Array<Texture>
     private lateinit var cityTexture: Texture
     private lateinit var passTexture: Texture
+    private val portraitTextures = HashMap<String, Texture>()
+    private var portraitOfficer: String? = null
 
     private var showHex = false
     private var showRealm = true
@@ -223,6 +225,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         mountainTextures.forEach { it.dispose() }
         cityTexture.dispose()
         passTexture.dispose()
+        portraitTextures.values.forEach { it.dispose() }
+        portraitTextures.clear()
         sfx?.dispose()
         sfx = null
     }
@@ -451,6 +455,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         batch.projectionMatrix = hudCamera.combined
         batch.begin()
+        drawPortrait()
         drawMiniMapThumb()
         if (!scene.inPlay && !holdingInput() && hasPick) drawPanelText()
         font.color = Color(0.16f, 0.12f, 0.08f, 1f)
@@ -1657,6 +1662,40 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         return listOf(rosterHead(list)) + Season.card(fighter)
     }
 
+    private fun focusedPortrait(
+        state: FieldState?,
+        band: Band?,
+        showRoster: Boolean,
+        showOfficers: Boolean,
+    ): String? {
+        if (state == null) return null
+        if (band != null) return band.leaderId
+        if (showRoster) {
+            val list = rosterPeople(state)
+            if (list.isEmpty()) return null
+            return rosterId?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
+        }
+        if (showOfficers) return viewedOfficer ?: cityPick
+        if (pactOfficer != null) return pactOfficer
+        return cityPick
+    }
+
+    private fun drawPortrait() {
+        val slot = scene.portraitSlot ?: return
+        val state = campaign ?: return
+        val id = portraitOfficer ?: return
+        val fighter = state.fighters[id] ?: return
+        val path = Portraits.path(fighter)
+        val texture = portraitTextures.getOrPut(path) {
+            val file = Gdx.files.internal(path)
+            val fallback = Gdx.files.internal("portraits/${Portraits.fallback(fighter)}.jpg")
+            Texture(if (file.exists()) file else fallback).also {
+                it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            }
+        }
+        batch.draw(texture, slot.x, slot.y, slot.w, slot.h)
+    }
+
     private fun rosterNames(state: FieldState): List<Pair<String, String>> {
         val list = rosterPeople(state)
         if (list.isEmpty()) return emptyList()
@@ -2292,6 +2331,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             site != null && state != null -> cityFacts(state, site)
             else -> emptyList()
         }
+        portraitOfficer = focusedPortrait(state, band, showRoster, showOfficers)
         scene = Hud.scene(
             screenW = width,
             screenH = height,
@@ -2323,6 +2363,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             confirmEnabled = pendingCity?.let { CityOrder.canRun(it, cityPick) } == true,
             hintLine = if (previewCost != null && previewLeft != null) Hud.marchHint(previewCost!!, previewLeft!!) else null,
             logFilter = Hud.logFilterLabel(logSeason),
+            showPortrait = focusedPortrait(state, band, showRoster, showOfficers) != null,
             awaitingMap = awaitingMap,
             bakeFailed = bakeFailed,
             outcome = if (playBattle && !awaitingForce) campaign?.let { Verdict.of(it) } ?: Outcome.OPEN else Outcome.OPEN,
