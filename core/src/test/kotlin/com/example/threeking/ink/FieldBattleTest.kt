@@ -26,6 +26,15 @@ class FieldBattleTest {
         assertFalse(Hex(6, 0) in onPlain)
         assertTrue(Hex(3, 0) in onPlain)
         assertFalse(Hex(8, 1) in onPlain)
+        val route = FieldRules.route(arena(listOf(plain)), plain, Hex(3, 0), atlas)
+        assertEquals(Hex(0, 0), route!!.path.first())
+        assertEquals(Hex(3, 0), route.path.last())
+        assertEquals(onPlain.getValue(Hex(3, 0)), route.cost)
+        for (i in 0 until route.path.size - 1) {
+            val step = kotlin.math.abs(route.path[i].q - route.path[i + 1].q) + kotlin.math.abs(route.path[i].r - route.path[i + 1].r)
+            assertEquals(1, step)
+        }
+        assertEquals(null, FieldRules.route(arena(listOf(plain)), plain, Hex(6, 0), atlas))
     }
 
     @Test

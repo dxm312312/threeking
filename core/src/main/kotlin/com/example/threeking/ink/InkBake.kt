@@ -16,10 +16,10 @@ enum class InkStyle(val title: String) {
  * 方格策略底图。陆海轮廓按 262 年三国历史地图，西、北、南接到图框，只有东面是海。
  * 陆地按草原、平原、森林、丘陵和高山分开贴，河里是水，岸边留沙洲。
  * 塞北、西域羌地、交趾和朝鲜置灰，不进行军。
- * 谁的地仍由离最近的有主城关决定，只用于城关和部队，不画进地面。
+ * 谁的地由离最近的城关港决定。底图本身不染势力色，对局里另铺一层很淡的领地色。
  */
 object InkBake {
-    const val SIZE = 1600
+    const val SIZE = 2048
 
     fun texture(style: InkStyle, sites: List<Site>): Texture {
         val pixmap = pixmap(style, sites)
@@ -215,7 +215,20 @@ object InkBake {
                 Terrain.PLAIN, Terrain.ROAD -> plainColor(n, fine, grain)
                 Terrain.PLANK -> pack(mix(124, 146, n), mix(94, 114, n), mix(62, 78, fine))
             }
-            return wearRoad(ground, painted, u, v, n, fine)
+            val shaded = if (terrain == Terrain.MOUNTAIN || terrain == Terrain.HILL) {
+                shadePeak(ground, u, v, terrain)
+            } else {
+                ground
+            }
+            return wearRoad(shaded, painted, u, v, n, fine)
+        }
+
+        /** 山和丘在底图上留一层淡影，全图不贴山形时仍能看出山脉。 */
+        private fun shadePeak(base: Int, u: Float, v: Float, terrain: Terrain): Int {
+            val dist = TerrainField.peakDistance(u, v)
+            val t = (1f - dist / TerrainField.HILL_REACH).coerceIn(0f, 1f)
+            val strength = if (terrain == Terrain.MOUNTAIN) MOUNTAIN_SHADE else HILL_SHADE
+            return mixPacked(base, pack(MOUNTAIN_R, MOUNTAIN_G, MOUNTAIN_B), t * strength)
         }
 
         private fun kindAt(u: Float, v: Float, i: Int): Byte {
@@ -410,6 +423,11 @@ object InkBake {
 
     private data class Rgb(val r: Int, val g: Int, val b: Int)
 
+    private const val MOUNTAIN_SHADE = 0.38f
+    private const val HILL_SHADE = 0.18f
+    private const val MOUNTAIN_R = 86
+    private const val MOUNTAIN_G = 78
+    private const val MOUNTAIN_B = 62
     private const val KIND_SEA: Byte = 0
     private const val KIND_WATER: Byte = 1
     private const val KIND_GRAY: Byte = 2

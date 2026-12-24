@@ -34,6 +34,8 @@ object TerrainField {
     const val ROAD_HALF = 0.008f
     const val ROAD_FADE = 0.013f
     private const val ROAD_PAD = 0.016f
+    const val PEAK_REACH = 0.030f
+    const val HILL_REACH = 0.052f
 
     fun bindSites(sites: List<Site>) {
         val byId = sites.associateBy { it.id }
@@ -64,12 +66,12 @@ object TerrainField {
             if (nearPort(x, y, 0.02f)) return Terrain.FORD
             return Terrain.WATER
         }
-        val peak = nearestPeak(x, y)
-        if (peak < 0.030f) {
+        val peak = peakDistance(x, y)
+        if (peak < PEAK_REACH) {
             if (nearPlank(x, y)) return Terrain.PLANK
             return Terrain.MOUNTAIN
         }
-        if (peak < 0.052f) return Terrain.HILL
+        if (peak < HILL_REACH) return Terrain.HILL
         return coverAt(x, y)
     }
 
@@ -95,7 +97,7 @@ object TerrainField {
         return Geo.noise(x * 10f, y * 10f) > 0.30f
     }
 
-    private fun nearestPeak(x: Float, y: Float): Float {
+    fun peakDistance(x: Float, y: Float): Float {
         var best = 9f
         for (peak in Geo.peaks) {
             val d = hypot(x - peak.x, y - peak.y) / peak.scale

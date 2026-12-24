@@ -32,13 +32,21 @@ data class CityStock(
     val built: Boolean = false,
     val crafted: Boolean = false,
     val shipping: Boolean = false,
+    val order: Int = Order.START,
+    val calmed: Boolean = false,
 )
 
 data class Shipment(val from: String, val to: String, val gold: Int, val food: Int, val soldiers: Int)
 
 enum class Facility { FARM, MARKET, BARRACKS, WORKSHOP }
 
-enum class RosterFilter { FORCE, CITY, WILD }
+enum class RosterFilter { FORCE, CITY, WILD, ALL }
+
+data class RosterLook(
+    val query: String = "",
+    val cityId: String? = null,
+    val clear: Boolean = false,
+)
 
 /** 一面墙画在哪一格的哪条边上。0 东、1 南、2 西、3 北是外沿；4 是南北向的关墙，5 是东西向的关墙。 */
 data class WallFace(val side: Int, val q: Int, val r: Int, val edge: Int)
@@ -190,6 +198,7 @@ object Season {
                 market = 1,
                 barracks = 1,
                 population = 6000,
+                order = Order.START,
             )
             val site = byId[id] ?: return@mapValues base
             val max = CityWorks.wallMax(site.kind, site.tier)
@@ -257,9 +266,33 @@ object Season {
             food = stock.food - men,
             soldiers = stock.soldiers + men,
             recruited = true,
+            order = Order.afterRecruit(stock.order),
         )
         val name = state.holds.getValue(siteId).name
-        return state.copy(stocks = state.stocks + (siteId to next)).note("${name}征兵 $men。")
+        return state.copy(stocks = state.stocks + (siteId to next)).note("${name}征兵 $men，治安降到 ${next.order}。")
+    }
+
+    fun calm(state: FieldState, siteId: String, officerId: String): FieldState {
+        val stock = owned(state, siteId) ?: return state.note("这不是自己的城。")
+        if (stock.calmed) return state.note("这座城这旬已经安过民。")
+        if (stock.order >= Order.MAX) return state.note("治安已经到顶。")
+        val officer = state.fighters[officerId] ?: return state.note("没有这个人。")
+        if (officer.forceId != state.humanId || !officer.alive || officer.captiveOf != null) {
+            return state.note("只能安排自己的人。")
+        }
+        if (officer.acted) return state.note("${officer.name}这旬已经有事。")
+        if (CityOrder.present(state, siteId, state.humanId).none { it.id == officerId }) {
+            return state.note("先点一名在城武将。")
+        }
+        val grown = FieldRules.train(state, officerId)
+        val trained = grown.fighters[officerId] ?: officer
+        val nextOrder = Order.afterCalm(stock.order)
+        val next = stock.copy(order = nextOrder, calmed = true)
+        val name = state.holds.getValue(siteId).name
+        return grown.copy(
+            fighters = grown.fighters + (officerId to trained.copy(acted = true)),
+            stocks = grown.stocks + (siteId to next),
+        ).note("${officer.name}安民，${name}治安升到 $nextOrder。")
     }
 
     fun drill(state: FieldState, siteId: String): FieldState {
@@ -292,7 +325,7 @@ object Season {
         if (stock.crafted) return state.note("这座城这旬已经造过。")
         if (stock.gold < CRAFT_COST) return state.note("金钱不够。")
         val (next, made) = when {
-            stock.spareWeapon == null -> stock.copy(spareWeapon = Kit(attack = 8)) to "武器"
+            stock.spareWeapon == null -> stock.copy(spareWeapon = Kit(attack = Tech.weaponAttack(state, state.humanId))) to "武器"
             stock.spareHorse == null -> stock.copy(spareHorse = Kit(morale = 6)) to "马"
             stock.spareRelic == null -> stock.copy(spareRelic = Kit(defense = 6)) to "宝物"
             else -> return state.note("工坊三格都满了。")
@@ -381,15 +414,34 @@ object Season {
         return marked.copy(fighters = marked.fighters + (target.id to joined)).note("登用${target.name}，他应召。")
     }
 
-    fun roster(state: FieldState, filter: RosterFilter, cityId: String?): List<Fighter> {
+    fun roster(
+        state: FieldState,
+        filter: RosterFilter,
+        cityId: String?,
+        query: String = "",
+        forceId: String? = null,
+    ): List<Fighter> {
+        val needle = query.trim()
         return state.fighters.values.filter { fighter ->
             if (!fighter.alive) return@filter false
-            when (filter) {
-                RosterFilter.FORCE -> fighter.forceId == state.humanId
+            val inScope = when (filter) {
+                RosterFilter.FORCE -> fighter.forceId == (forceId ?: state.humanId)
                 RosterFilter.CITY -> cityId != null && fighter.city == cityId
                 RosterFilter.WILD -> fighter.forceId == null && fighter.captiveOf == null
+                RosterFilter.ALL -> forceId == null || fighter.forceId == forceId
             }
+            if (!inScope) return@filter false
+            if (filter != RosterFilter.CITY && cityId != null && fighter.city != cityId) return@filter false
+            needle.isEmpty() || needle in fighter.name
         }.sortedBy { it.name }
+    }
+
+    fun lookup(text: String, cities: Map<String, String>): RosterLook {
+        val needle = text.trim()
+        if (needle.isEmpty()) return RosterLook(clear = true)
+        val cityId = cities[needle]
+        if (cityId != null) return RosterLook(cityId = cityId)
+        return RosterLook(query = needle)
     }
 
     fun card(fighter: Fighter): List<String> {
@@ -408,7 +460,7 @@ object Season {
         current = income(current)
         current = repairWalls(current)
         current = waver(current)
-        return reset(current).copy(season = state.season + 1)
+        return Diplomacy.expire(reset(current).copy(season = state.season + 1))
     }
 
     fun save(state: FieldState, file: File = saveFile()): File {
@@ -430,7 +482,7 @@ object Season {
         current = build(current, "xuchang", Facility.FARM)
         current = transport(current, "xuchang", linksOf(sites))
         current = search(current)
-        current = FieldRules.endTurn(current, atlas)
+        current = FieldRules.endTurn(current, atlas, linksOf(sites))
         val after = current.fighters.getValue("cao_cao")
         if (after.warXp <= before.warXp && after.war <= before.war) error("训练没有写入武力经验")
         if (current.season != state.season + 1) error("旬没有往前走")
@@ -460,6 +512,14 @@ object Season {
         })
         root.put("bands", JSONArray().apply { for (band in state.bands) put(bandJson(band)) })
         root.put("fighters", JSONArray().apply { for (fighter in state.fighters.values) put(fighterJson(fighter)) })
+        root.put("pacts", JSONArray().apply {
+            for (pact in state.pacts) {
+                put(JSONObject().put("a", pact.a).put("b", pact.b).put("kind", pact.kind.name).put("until", pact.until))
+            }
+        })
+        root.put("techs", JSONObject().apply {
+            for ((forceId, ids) in state.techs) put(forceId, JSONArray(ids.sorted()))
+        })
         return root
     }
 
@@ -492,6 +552,28 @@ object Season {
         val log = ArrayList<String>()
         val logArray = root.getJSONArray("log")
         for (i in 0 until logArray.length()) log += logArray.getString(i)
+        val pacts = ArrayList<Pact>()
+        val pactArray = root.optJSONArray("pacts")
+        if (pactArray != null) {
+            for (i in 0 until pactArray.length()) {
+                val item = pactArray.getJSONObject(i)
+                val kind = PactKind.entries.firstOrNull { it.name == item.optString("kind") } ?: continue
+                pacts += Pact(item.getString("a"), item.getString("b"), kind, item.optInt("until"))
+            }
+        }
+        val techs = HashMap<String, Set<String>>()
+        val techObject = root.optJSONObject("techs")
+        if (techObject != null) {
+            for (key in techObject.keys()) {
+                val ids = LinkedHashSet<String>()
+                val array = techObject.optJSONArray(key) ?: continue
+                for (i in 0 until array.length()) {
+                    val id = array.getString(i)
+                    if (TechKind.entries.any { it.id == id }) ids += id
+                }
+                if (ids.isNotEmpty()) techs[key] = ids
+            }
+        }
         return FieldState(
             bands = bands,
             holds = holds,
@@ -502,6 +584,8 @@ object Season {
             season = root.getInt("season"),
             stocks = stocks,
             shipments = ships,
+            pacts = pacts,
+            techs = techs,
         )
     }
 
@@ -532,8 +616,8 @@ object Season {
         var foodGain = 0
         for ((id, stock) in state.stocks) {
             val grown = stock.population + 300 * stock.farm
-            val foodIn = grown / 4
-            val goldIn = 150 * stock.market
+            val foodIn = Order.income(grown / Tech.foodDivisor(state, state.holds[id]?.forceId), stock.order)
+            val goldIn = Order.income(150 * stock.market, stock.order)
             stocks = stocks + (id to stock.copy(population = grown, gold = stock.gold + goldIn, food = stock.food + foodIn))
             if (state.holds[id]?.forceId == state.humanId) {
                 goldGain += goldIn
@@ -565,7 +649,8 @@ object Season {
             if (fighter.loyaltyScore >= 40) continue
             val (rolled, number) = current.draw(100)
             current = rolled
-            val chance = (40 - fighter.loyaltyScore) * 2
+            val cityOrder = fighter.city?.let { state.stocks[it]?.order } ?: Order.START
+            val chance = Order.leaveChance(fighter.loyaltyScore, cityOrder)
             if (number >= chance) continue
             val left = fighter.copy(forceId = null, acted = false)
             current = current.copy(fighters = current.fighters + (fighter.id to left))
@@ -577,8 +662,16 @@ object Season {
     private fun reset(state: FieldState): FieldState {
         val fighters = state.fighters.mapValues { (_, fighter) -> if (fighter.acted) fighter.copy(acted = false) else fighter }
         val stocks = state.stocks.mapValues { (_, stock) ->
-            if (!stock.recruited && !stock.drilled && !stock.built && !stock.crafted && !stock.shipping && !stock.stocked) stock
-            else stock.copy(recruited = false, drilled = false, built = false, crafted = false, shipping = false, stocked = false)
+            if (!stock.recruited && !stock.drilled && !stock.built && !stock.crafted && !stock.shipping && !stock.stocked && !stock.calmed) stock
+            else stock.copy(
+                recruited = false,
+                drilled = false,
+                built = false,
+                crafted = false,
+                shipping = false,
+                stocked = false,
+                calmed = false,
+            )
         }
         return state.copy(fighters = fighters, stocks = stocks)
     }
@@ -659,6 +752,7 @@ object Season {
             .put("spareWeapon", kitJson(stock.spareWeapon)).put("spareHorse", kitJson(stock.spareHorse)).put("spareRelic", kitJson(stock.spareRelic))
             .put("recruited", stock.recruited).put("drilled", stock.drilled).put("built", stock.built)
             .put("crafted", stock.crafted).put("shipping", stock.shipping)
+            .put("order", stock.order).put("calmed", stock.calmed)
     }
 
     private fun stockFrom(item: JSONObject): CityStock {
@@ -676,6 +770,8 @@ object Season {
             spareRelic = kitFrom(item.optJSONObject("spareRelic")),
             recruited = item.optBoolean("recruited"), drilled = item.optBoolean("drilled"), built = item.optBoolean("built"),
             crafted = item.optBoolean("crafted"), shipping = item.optBoolean("shipping"),
+            order = item.optInt("order", Order.START),
+            calmed = item.optBoolean("calmed"),
         )
     }
 
@@ -792,7 +888,7 @@ object Season {
         return text.ifEmpty { null }
     }
 
-    private fun FieldState.note(line: String) = copy(log = (log + line).takeLast(18))
+    private fun FieldState.note(line: String) = copy(log = (log + line).takeLast(FieldRules.LOG_KEEP))
 
     private fun FieldState.draw(mod: Int): Pair<FieldState, Int> {
         var x = rng

@@ -43,6 +43,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var passTexture: Texture
 
     private var showHex = false
+    private var showRealm = true
+    private var realm: CityRealm? = null
     private var selectedSite: Site? = null
     private var menuSiteId: String? = null
     private var cityMenu: String? = null
@@ -80,20 +82,31 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var nextSiege = false
     private var reach: Set<Hex> = emptySet()
     private var path: List<Hex> = emptyList()
+    private var preview: List<Hex> = emptyList()
+    private var previewCost: Int? = null
+    private var previewLeft: Int? = null
     private var ghost: Hex? = null
     private var caption = ""
     private var reel: List<Frame> = emptyList()
     private var rosterFilter = 0
     private var rosterId: String? = null
     private var rosterOpen = false
+    private var rosterQuery = ""
+    private var rosterCity: String? = null
     private var facilityPick = 0
     private var pendingCity: String? = null
     private var cityPick: String? = null
+    private var pactOfficer: String? = null
+    private var pactForce: String? = null
+    private var techPick = false
     private var viewedOfficer: String? = null
     private var logScroll = 0
     private var logSeen = -1
     private var logDrag = false
     private var logDragDy = 0f
+    private var logSeason: Int? = null
+    private var battleNotes: List<BattleNote> = emptyList()
+    private var logHits: List<Pair<HudRect, BattleNote>> = emptyList()
     private var fxClock = 0f
     private val marches = HashMap<String, MarchAnim>()
     private val flashes = ArrayList<StrikeFlash>()
@@ -102,8 +115,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var xunDrawn = false
     private var running = true
     private var awaitingForce = false
+    private var briefing = false
+    private var briefingSeen = false
     private var awaitingMap = false
     private var bakeFailed = false
+    private var sfx: SfxPlayer? = null
     private var framed = false
     private var pendingForce: String? = null
     private val minZoom = 0.08f
@@ -130,6 +146,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         TerrainField.bindSites(sites)
         grid = HexGrid()
         atlas = HexAtlas(grid, sites)
+        realm = CityRealm(grid, sites)
         loadFont()
         Gdx.app.log("InkMap", "陆地格 ${grid.cells.size}")
         battleDir = battleShotDirectory(args)
@@ -145,6 +162,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             bakeAsync()
         }
         awaitingForce = playBattle && battleDir == null && xunDir == null && shotDir == null && !awaitingMap
+        if (!skipFx()) sfx = SfxPlayer().also { it.load() }
         Gdx.input.inputProcessor = Gestures()
         layoutButtons()
         Gdx.app.log("InkMap", "首帧可以画了")
@@ -187,6 +205,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             applyShot(SHOTS[shotIndex])
         }
         if (!skipFx()) advanceFx(Gdx.graphics.deltaTime)
+        else if (awaitingMap) fxClock += Gdx.graphics.deltaTime
         draw()
         if (shotDir != null) {
             saveShot(SHOTS[shotIndex].file)
@@ -204,11 +223,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         mountainTextures.forEach { it.dispose() }
         cityTexture.dispose()
         passTexture.dispose()
+        sfx?.dispose()
+        sfx = null
     }
 
     private fun bakeSync() {
         val started = System.currentTimeMillis()
-        val pixmap = InkBake.pixmap(InkStyle.WASH, sites)
+        val pixmap = pixmapForMap()
         mapTexture = textureOf(pixmap)
         Gdx.app.log("InkMap", "底图 ${(System.currentTimeMillis() - started) / 1000.0} 秒")
     }
@@ -217,7 +238,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val started = System.currentTimeMillis()
         Thread {
             try {
-                val pixmap = InkBake.pixmap(InkStyle.WASH, sites)
+                val pixmap = pixmapForMap()
                 Gdx.app.postRunnable {
                     upload(pixmap)
                     awaitingMap = false
@@ -239,6 +260,23 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             name = "ink-bake"
             isDaemon = true
         }.start()
+    }
+
+    private fun pixmapForMap(): Pixmap {
+        val dir = MapCache.folder()
+        val stamp = MapCache.stamp(sites)
+        val cached = MapCache.read(dir, stamp)
+        if (cached != null) {
+            Gdx.app.log("InkMap", "底图从本地读取")
+            return cached
+        }
+        val baked = InkBake.pixmap(InkStyle.WASH, sites)
+        try {
+            MapCache.write(dir, stamp, baked)
+        } catch (error: Throwable) {
+            Gdx.app.error("InkMap", "底图没有写成", error)
+        }
+        return baked
     }
 
     private fun textureOf(pixmap: Pixmap): Texture {
@@ -292,6 +330,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
+        if (showRealm) paintRealm()
         if (inPlay && reach.isNotEmpty()) {
             shapes.color = Color(0.22f, 0.38f, 0.24f, 0.42f)
             for (hex in reach) {
@@ -346,6 +385,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         if (inPlay) outlineArmy()
         Gdx.gl.glLineWidth(1f)
+        if (inPlay && preview.size >= 2) {
+            shapes.color = Color(0.18f, 0.38f, 0.52f, 0.92f)
+            for (i in 0 until preview.size - 1) {
+                val from = grid.at(preview[i].q, preview[i].r) ?: continue
+                val to = grid.at(preview[i + 1].q, preview[i + 1].r) ?: continue
+                shapes.line(from.x, worldY(from.y), to.x, worldY(to.y))
+            }
+        }
         if (inPlay && path.size >= 2) {
             shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
             for (i in 0 until path.size - 1) {
@@ -382,7 +429,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun mapReady() = mapTexture != null && !awaitingMap && !bakeFailed
 
-    private fun holdingInput() = awaitingForce || awaitingMap || bakeFailed || !mapReady()
+    private fun holdingInput() = awaitingForce || awaitingMap || bakeFailed || !mapReady() || finished() || briefing
+
+    private fun finished(): Boolean {
+        val state = campaign ?: return false
+        return playBattle && !awaitingForce && Verdict.of(state) != Outcome.OPEN
+    }
 
     private fun drawHud() {
         val sh = Gdx.graphics.height.toFloat()
@@ -394,10 +446,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.projectionMatrix = hudCamera.combined
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         drawHudChrome(sh)
+        drawMiniMapPaper()
         shapes.end()
 
         batch.projectionMatrix = hudCamera.combined
         batch.begin()
+        drawMiniMapThumb()
         if (!scene.inPlay && !holdingInput() && hasPick) drawPanelText()
         font.color = Color(0.16f, 0.12f, 0.08f, 1f)
         titleFont.color = Color(0.16f, 0.12f, 0.08f, 1f)
@@ -406,8 +460,17 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (scene.inPlay) drawBattleText()
         font.data.setScale(scene.scale)
         drawHudWords()
+        drawMiniMapLabel()
         font.data.setScale(1f)
         batch.end()
+
+        shapes.projectionMatrix = hudCamera.combined
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        drawMiniMapCities()
+        shapes.end()
+        shapes.begin(ShapeRenderer.ShapeType.Line)
+        drawMiniMapView()
+        shapes.end()
     }
 
     private fun drawHudWords() {
@@ -446,8 +509,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.draw(batch, layout, text.x, text.y)
     }
 
-    /** 山峰贴图盖住原来的圆形高山。 */
+    /** 放大后才贴山峰。全图靠底图山影，避免被山钉满。 */
     private fun paintMountains() {
+        if (!MountainView.stampsVisible(camera.zoom)) return
         batch.color = Color(0.40f, 0.36f, 0.28f, 0.86f)
         for ((index, peak) in Geo.peaks.withIndex()) {
             val texture = mountainTextures[index % mountainTextures.size]
@@ -597,25 +661,35 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun soldiersAt(state: FieldState, attackerForce: String, q: Int, r: Int): Int {
-        val field = state.bands.find { it.q == q && it.r == r && it.forceId != attackerForce && !it.inside }
+        val field = state.bands.find { it.q == q && it.r == r && Diplomacy.wars(state, attackerForce, it.forceId) && !it.inside }
         if (field != null) return field.soldiers
         val siteId = atlas?.siteAt(q, r) ?: return 0
-        return state.bands.filter { it.inside && it.siteId == siteId && it.forceId != attackerForce }.sumOf { it.soldiers }
+        return state.bands.filter { it.inside && it.siteId == siteId && Diplomacy.wars(state, attackerForce, it.forceId) }.sumOf { it.soldiers }
     }
 
     private fun skipFx() = battleDir != null || shotDir != null || xunDir != null
 
     private fun advanceFx(delta: Float) {
         fxClock += delta
-        marches.entries.removeIf { it.value.done(fxClock) }
+        if (marches.entries.removeIf { it.value.done(fxClock) }) hear(Cue.MARCH)
         flashes.removeAll { !it.alive(fxClock) }
         notes.removeAll { !it.alive(fxClock) }
     }
 
     private fun finishFx() {
+        if (marches.isNotEmpty()) hear(Cue.MARCH)
         marches.clear()
         flashes.clear()
         notes.clear()
+    }
+
+    private fun hear(cue: Cue) {
+        sfx?.play(cue)
+    }
+
+    private fun hearBattle(before: List<String>) {
+        val after = campaign?.log ?: return
+        for (cue in Hear.cues(Hear.fresh(before, after))) hear(cue)
     }
 
     private fun startMarch(bandId: String, walked: List<Hex>) {
@@ -761,6 +835,23 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.rect(cx - half, cy - half, half * 2f, half * 2f)
     }
 
+    private fun ownerOf(siteId: String): String? {
+        val state = campaign
+        if (state != null) return state.holds[siteId]?.forceId
+        return byId[siteId]?.startForce
+    }
+
+    /** 地面铺一层很淡的势力色。无主近处不铺，境外灰地本来就不在格子里。 */
+    private fun paintRealm() {
+        val wash = realm ?: return
+        for (cell in grid.cells) {
+            val forceId = wash.forceAt(cell.q, cell.r, ::ownerOf) ?: continue
+            val tint = forceColor(forceId)
+            shapes.color = Color(tint.r, tint.g, tint.b, CityRealm.ALPHA)
+            fillSquare(cell.x, worldY(cell.y), grid.size * 0.50f)
+        }
+    }
+
     private fun drawPanel() {
         drawPaper(HudRect(16f, 48f, 250f, 132f), scene.scale)
     }
@@ -768,6 +859,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun drawHudChrome(screenH: Float) {
         if (!scene.inPlay && !holdingInput() && hasPick) drawPanel()
         for (panel in scene.panels) drawPaper(panel, scene.scale)
+        drawLoadBar()
         drawYearPlate(screenH)
         drawTurnPlate()
         for (button in scene.buttons) drawToken(button)
@@ -787,6 +879,16 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val scale = scene.scale
         val width = (turn.text.length * 22f * scale + 28f).coerceAtMost(turn.wrapWidth + 16f * scale)
         drawPaper(HudRect(turn.x - 10f * scale, turn.y - 12f * scale, width, 36f * scale), scale)
+    }
+
+    private fun drawLoadBar() {
+        if (!awaitingMap || bakeFailed) return
+        val panel = scene.panels.firstOrNull() ?: return
+        val track = Hud.loadTrack(panel, scene.scale)
+        shapes.color = Color(0.78f, 0.70f, 0.58f, 1f)
+        shapes.rect(track.x, track.y, track.w, track.h)
+        shapes.color = Color(0.55f, 0.22f, 0.16f, 1f)
+        shapes.rect(track.x, track.y, track.w * Hud.loadFill(fxClock), track.h)
     }
 
     private fun drawPaper(panel: HudRect, scale: Float) {
@@ -1004,36 +1106,42 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val slot = scene.logSlot ?: return
         font.data.setScale(scene.scale)
         font.color = Color(0.15f, 0.11f, 0.08f, 1f)
+        battleNotes = BattleLog.sync(battleNotes, state.log, state.season) { text -> BattleLog.locate(text, sites, atlas ?: return@sync null) }
         if (logSeen != state.log.size) {
             if (logSeen >= 0 && state.log.size > logSeen) logScroll = 0
             logSeen = state.log.size
         }
-        val lines = ArrayList<String>()
+        val lines = ArrayList<BattleNote>()
         val named = namedOfficer?.let { state.fighters[it]?.name }
-        if (named != null) lines += "点名$named。"
-        lines += state.log
+        if (named != null) lines += BattleNote("点名$named。", state.season)
+        lines += BattleLog.shown(battleNotes, logSeason)
+        logHits = emptyList()
         if (lines.isEmpty()) return
-        val hintBottom = slot.y + slot.h - 8f * scene.scale
+        val filter = scene.buttons.find { it.id == "log-season" }
+        val hintBottom = (filter?.y ?: (slot.y + slot.h)) - 6f * scene.scale
         val bottom = slot.y + 6f * scene.scale
         if (hintBottom <= bottom) return
         val newest = (lines.size - 1 - logScroll).coerceIn(0, lines.lastIndex)
-        val shown = ArrayList<Pair<String, Float>>()
+        val shown = ArrayList<Triple<BattleNote, Float, Float>>()
         var used = 0f
         var index = newest
         while (index >= 0) {
-            layout.setText(font, lines[index], font.color, slot.w - 24f * scene.scale, Align.left, true)
+            layout.setText(font, lines[index].text, font.color, slot.w - 24f * scene.scale, Align.left, true)
             val height = layout.height + 4f * scene.scale
             if (used + height > hintBottom - bottom) break
-            shown += lines[index] to height
+            shown += Triple(lines[index], height, 0f)
             used += height
             index--
         }
         var y = bottom + used
-        for (pair in shown.asReversed()) {
-            layout.setText(font, pair.first, font.color, slot.w - 24f * scene.scale, Align.left, true)
+        val hits = ArrayList<Pair<HudRect, BattleNote>>()
+        for (triple in shown.asReversed()) {
+            layout.setText(font, triple.first.text, font.color, slot.w - 24f * scene.scale, Align.left, true)
             font.draw(batch, layout, slot.x + 12f * scene.scale, y)
-            y -= pair.second
+            hits += HudRect(slot.x, y - layout.height, slot.w, triple.second) to triple.first
+            y -= triple.second
         }
+        logHits = hits
         if (caption.isNotEmpty()) {
             font.data.setScale(1f)
             layout.setText(font, caption)
@@ -1050,6 +1158,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         lines += "所属 $owner"
         lines += "人口 ${stock?.population ?: 0}    粮草 ${stock?.food ?: 0}"
         lines += "金钱 ${stock?.gold ?: 0}    士兵 ${stock?.soldiers ?: 0}"
+        lines += "治安 ${stock?.order ?: 0}"
         if (stock == null || stock.walls.isEmpty()) {
             lines += "城墙 无"
         } else if (stock.walls.size == 1) {
@@ -1066,6 +1175,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val chief = guard.maxBy { it.soldiers }
             val name = chief.leaderId?.let { state.fighters[it]?.name } ?: "守军"
             lines += "守将$name、兵力${guard.sumOf { it.soldiers }}"
+        }
+        if (state.holds[site.id]?.forceId == state.humanId) {
+            lines += Diplomacy.notes(state, state.humanId)
+            lines += Tech.notes(state, state.humanId)
         }
         return lines
     }
@@ -1160,6 +1273,47 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         reach = if (state == null || map == null || band == null) emptySet() else FieldRules.reachable(state, band, map).keys
     }
 
+    private fun clearPreview() {
+        preview = emptyList()
+        previewCost = null
+        previewLeft = null
+    }
+
+    private fun hoverMarch(screenX: Int, screenY: Int) {
+        clearPreview()
+        if (!playBattle || holdingInput()) return
+        val state = campaign ?: return
+        val map = atlas ?: return
+        val band = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId } ?: return
+        cursor.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(cursor)
+        val cell = grid.atWorld(cursor.x, 1f - cursor.y) ?: return
+        val dest = Hex(cell.q, cell.r)
+        if (dest !in reach) return
+        val route = FieldRules.route(state, band, dest, map) ?: return
+        preview = route.path
+        previewCost = route.cost
+        previewLeft = (FieldRules.moveBudget(band) - route.cost).coerceAtLeast(0)
+    }
+
+    private fun stampLast(hex: Hex) {
+        val state = campaign ?: return
+        val map = atlas
+        battleNotes = BattleLog.sync(battleNotes, state.log, state.season) { text ->
+            if (map == null) null else BattleLog.locate(text, sites, map)
+        }
+        if (battleNotes.isEmpty()) return
+        battleNotes = battleNotes.dropLast(1) + battleNotes.last().copy(hex = hex)
+    }
+
+    private fun lookAtHex(hex: Hex) {
+        val cell = grid.at(hex.q, hex.r) ?: return
+        camera.position.set(cell.x, worldY(cell.y), 0f)
+        camera.zoom = cityZoom
+        clampCamera()
+        camera.update()
+    }
+
     private fun bandAt(screenX: Int, screenY: Int): Band? {
         val state = campaign ?: return null
         val yUp = Gdx.graphics.height - screenY
@@ -1195,7 +1349,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun selectBand(band: Band) {
         val state = campaign ?: return
         val previous = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId }
-        if (previous != null && band.id != previous.id && band.forceId != previous.forceId &&
+        if (previous != null && band.id != previous.id && Diplomacy.wars(state, previous.forceId, band.forceId) &&
             FieldRules.hexDist(previous.q, previous.r, band.q, band.r) <= attackRange(previous)
         ) {
             if (nextScheme != null) castScheme(previous, band.q, band.r)
@@ -1212,6 +1366,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         hasPick = true
         terrainPoint = ""
         refreshReach()
+        clearPreview()
     }
 
     private fun moveBand(cell: HexCell): Boolean {
@@ -1220,7 +1375,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val selected = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId } ?: return false
         if (Hex(cell.q, cell.r) !in reach) return false
         val from = Hex(selected.q, selected.r)
+        val beforeLog = state.log
         campaign = FieldRules.move(state, selected.id, cell.q, cell.r, map)
+        hearBattle(beforeLog)
         val walked = MarchPath.between(grid, from, Hex(cell.q, cell.r))
         path = walked
         ghost = from
@@ -1228,6 +1385,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         cityMenu = null
         commandOpen = false
         refreshReach()
+        clearPreview()
+        stampLast(Hex(cell.q, cell.r))
         return true
     }
 
@@ -1240,23 +1399,28 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         nextTactic = Tactic.NORMAL
         nextSiege = false
         val before = soldiersAt(state, band.forceId, q, r)
+        val beforeLog = state.log
         campaign = FieldRules.strike(state, band.id, q, r, named, map, tactic, siege = siege)
+        hearBattle(beforeLog)
         path = listOf(Hex(band.q, band.r), Hex(q, r))
         ghost = null
         val after = campaign?.let { soldiersAt(it, band.forceId, q, r) } ?: 0
         val lost = (before - after).coerceAtLeast(0)
         flash(q, r, FlashKind.HIT, if (lost > 0) "减兵 $lost" else null)
         refreshReach()
+        stampLast(Hex(q, r))
     }
 
     private fun castScheme(band: Band, q: Int, r: Int) {
         val state = campaign ?: return
         val map = atlas ?: return
         val scheme = nextScheme ?: return
+        val beforeLog = state.log
         val acted = FieldRules.scheme(state, band.id, q, r, scheme, map, onPass(band))
         val spent = acted.bands.find { it.id == band.id }?.acted == true
         if (spent) nextScheme = null
         campaign = acted
+        hearBattle(beforeLog)
         path = listOf(Hex(band.q, band.r), Hex(q, r))
         ghost = null
         val kind = when (scheme) {
@@ -1267,6 +1431,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         flash(q, r, kind, null)
         refreshReach()
+        stampLast(Hex(q, r))
     }
 
     private fun onPass(band: Band): Boolean {
@@ -1302,8 +1467,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             "train" -> assign(state, Practice.WAR)
             "govern" -> assign(state, Practice.POLITICS)
             "explore" -> assign(state, Practice.INTELLECT)
-            "envoy" -> assign(state, Practice.CHARM)
+            "envoy" -> state.note("先点一名在城武将，再点执行。")
             "recruit" -> cityAct(state, site) { Season.recruit(state, it) }
+            "calm" -> state.note("先点一名在城武将，再点执行。")
             "drill" -> cityAct(state, site) { Season.drill(state, it) }
             "build" -> cityAct(state, site) {
                 val kind = Facility.entries[facilityPick % Facility.entries.size]
@@ -1311,33 +1477,38 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 Season.build(state, it, kind)
             }
             "craft" -> cityAct(state, site) { Season.craft(state, it) }
+            "tech" -> {
+                techPick = true
+                state.note("先点一项。")
+            }
             "haul" -> cityAct(state, site) { Season.transport(state, it, Season.linksOf(sites)) }
             "stock" -> cityAct(state, site) { Season.prepareSiege(state, it) }
             "equip" -> {
                 val who = focusOfficer()
-                if (site == null || who == null) state.copy(log = (state.log + "先选城，再在名册里点人。").takeLast(18))
+                if (site == null || who == null) state.copy(log = (state.log + "先选城，再在名册里点人。").takeLast(FieldRules.LOG_KEEP))
                 else Season.equip(state, site, who)
             }
             "search" -> Season.search(state)
             "employ" -> {
                 val who = focusOfficer()
                 val wild = Season.roster(state, RosterFilter.WILD, null).firstOrNull { it.city != null && state.holds[it.city]?.forceId == state.humanId }
-                if (who == null || wild == null) state.copy(log = (state.log + "先点一名自己的人，城里也要有在野武将。").takeLast(18))
+                if (who == null || wild == null) state.copy(log = (state.log + "先点一名自己的人，城里也要有在野武将。").takeLast(FieldRules.LOG_KEEP))
                 else Season.employ(state, wild.id, who)
             }
             "save" -> {
                 Season.save(state)
-                state.copy(log = (state.log + "第 ${state.season} 旬存档了。").takeLast(18))
+                state.copy(log = (state.log + "第 ${state.season} 旬存档了。").takeLast(FieldRules.LOG_KEEP))
             }
             "load" -> {
                 try {
                     val loaded = Season.load()
-                    loaded.copy(log = (loaded.log + "读档回到第 ${loaded.season} 旬。").takeLast(18))
+                    loaded.copy(log = (loaded.log + "读档回到第 ${loaded.season} 旬。").takeLast(FieldRules.LOG_KEEP))
                 } catch (_: Exception) {
-                    state.copy(log = (state.log + "没有存档。").takeLast(18))
+                    state.copy(log = (state.log + "没有存档。").takeLast(FieldRules.LOG_KEEP))
                 }
             }
             "roster" -> openRoster(state)
+            "find" -> findRoster(state)
             "next" -> pageRoster(state)
             else -> state
         }
@@ -1346,11 +1517,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun assign(state: FieldState, practice: Practice): FieldState {
         val site = selectedSite?.id
         if (site != null && state.holds[site]?.forceId != state.humanId) {
-            return state.copy(log = (state.log + "这不是自己的城。").takeLast(18))
+            return state.copy(log = (state.log + "这不是自己的城。").takeLast(FieldRules.LOG_KEEP))
         }
         val focused = focusOfficer()?.takeIf { state.fighters[it]?.forceId == state.humanId }
         val who = focused ?: officerInCity(state, practice)
-            ?: return state.copy(log = (state.log + "这座城里没有能安排的人。").takeLast(18))
+            ?: return state.copy(log = (state.log + "这座城里没有能安排的人。").takeLast(FieldRules.LOG_KEEP))
         return Season.assign(state, who, practice)
     }
 
@@ -1372,27 +1543,102 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun cityAct(state: FieldState, site: String?, action: (String) -> FieldState): FieldState {
-        if (site == null) return state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+        if (site == null) return state.copy(log = (state.log + "先点一座自己的城。").takeLast(FieldRules.LOG_KEEP))
         return action(site)
+    }
+
+    private fun rosterScopeCount() = 4 + Opening.seats.size
+
+    private fun rosterTitle(): String = when (rosterFilter) {
+        0 -> "本势力"
+        1 -> "这座城"
+        2 -> "在野"
+        3 -> "各方"
+        else -> Names.forceOf(Opening.seats[rosterFilter - 4].forceId)
+    }
+
+    private fun rosterPeople(state: FieldState): List<Fighter> {
+        val city = rosterCity ?: if (rosterFilter == 1) selectedSite?.id else null
+        val force = when {
+            rosterFilter == 0 -> state.humanId
+            rosterFilter >= 4 -> Opening.seats[rosterFilter - 4].forceId
+            else -> null
+        }
+        val filter = when (rosterFilter) {
+            1 -> RosterFilter.CITY
+            2 -> RosterFilter.WILD
+            3 -> RosterFilter.ALL
+            else -> RosterFilter.FORCE
+        }
+        return Season.roster(state, filter, city, rosterQuery, force)
+    }
+
+    private fun rosterHead(list: List<Fighter>): String {
+        val city = rosterCity?.let { byId[it]?.name }
+        val bits = ArrayList<String>()
+        bits += rosterTitle()
+        if (city != null) bits += city
+        if (rosterQuery.isNotEmpty()) bits += "查找$rosterQuery"
+        return "名册：${bits.joinToString("，")}，共 ${list.size} 人。"
     }
 
     private fun openRoster(state: FieldState): FieldState {
         rosterOpen = true
-        rosterFilter = (rosterFilter + 1) % RosterFilter.entries.size
-        val list = Season.roster(state, RosterFilter.entries[rosterFilter], selectedSite?.id)
+        rosterFilter = (rosterFilter + 1) % rosterScopeCount()
+        rosterCity = null
+        val list = rosterPeople(state)
         rosterId = list.firstOrNull()?.id ?: rosterId
-        val title = when (RosterFilter.entries[rosterFilter]) {
-            RosterFilter.FORCE -> "本势力"
-            RosterFilter.CITY -> "这座城"
-            RosterFilter.WILD -> "在野"
+        if (list.isEmpty()) return state.copy(log = (state.log + "这一栏没有人。").takeLast(FieldRules.LOG_KEEP))
+        return showCard(state, rosterHead(list))
+    }
+
+    private fun findRoster(state: FieldState): FieldState {
+        rosterOpen = true
+        Gdx.input.getTextInput(object : Input.TextInputListener {
+            override fun input(text: String?) {
+                Gdx.app.postRunnable { applyRosterLook(text.orEmpty()) }
+            }
+
+            override fun canceled() {}
+        }, "查找", rosterQuery, "名字、城或势力")
+        return state
+    }
+
+    private fun applyRosterLook(text: String) {
+        val state = campaign ?: return
+        val cities = sites.associate { it.name to it.id }
+        val force = Names.force.entries.find { it.value == text.trim() }?.key
+        val look = Season.lookup(text, cities)
+        when {
+            look.clear -> {
+                rosterQuery = ""
+                rosterCity = null
+            }
+            look.cityId != null -> {
+                rosterQuery = ""
+                rosterCity = look.cityId
+            }
+            force != null -> {
+                rosterQuery = ""
+                rosterCity = null
+                rosterFilter = 4 + Opening.seats.indexOfFirst { it.forceId == force }.coerceAtLeast(0)
+            }
+            else -> rosterQuery = look.query
         }
-        return showCard(state, "名册：$title，共 ${list.size} 人。")
+        val list = rosterPeople(state)
+        rosterId = list.firstOrNull()?.id
+        campaign = when {
+            list.isEmpty() && rosterQuery.isNotEmpty() -> state.copy(log = (state.log + "没有叫这个名字的人。").takeLast(FieldRules.LOG_KEEP))
+            list.isEmpty() -> state.copy(log = (state.log + "这一栏没有人。").takeLast(FieldRules.LOG_KEEP))
+            else -> showCard(state, rosterHead(list))
+        }
+        layoutButtons()
     }
 
     private fun pageRoster(state: FieldState): FieldState {
         rosterOpen = true
-        val list = Season.roster(state, RosterFilter.entries[rosterFilter], selectedSite?.id)
-        if (list.isEmpty()) return state.copy(log = (state.log + "这一栏没有人。").takeLast(18))
+        val list = rosterPeople(state)
+        if (list.isEmpty()) return state.copy(log = (state.log + "这一栏没有人。").takeLast(FieldRules.LOG_KEEP))
         val index = list.indexOfFirst { it.id == rosterId }
         rosterId = list[(index + 1).mod(list.size)].id
         return showCard(state, "名册 ${index + 2}/${list.size}。")
@@ -1401,7 +1647,22 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun showCard(state: FieldState, head: String): FieldState {
         val fighter = rosterId?.let { state.fighters[it] }
         val lines = listOf(head) + (fighter?.let { Season.card(it) } ?: emptyList())
-        return lines.fold(state) { acc, line -> acc.copy(log = (acc.log + line).takeLast(18)) }
+        return lines.fold(state) { acc, line -> acc.copy(log = (acc.log + line).takeLast(FieldRules.LOG_KEEP)) }
+    }
+
+    private fun rosterFacts(state: FieldState): List<String> {
+        val list = rosterPeople(state)
+        if (list.isEmpty()) return listOf(if (rosterQuery.isNotEmpty()) "没有叫这个名字的人。" else "这一栏没有人。")
+        val fighter = rosterId?.let { id -> list.find { it.id == id } } ?: list.first()
+        return listOf(rosterHead(list)) + Season.card(fighter)
+    }
+
+    private fun rosterNames(state: FieldState): List<Pair<String, String>> {
+        val list = rosterPeople(state)
+        if (list.isEmpty()) return emptyList()
+        val index = list.indexOfFirst { it.id == rosterId }.coerceAtLeast(0)
+        val start = (index / 12) * 12
+        return list.drop(start).take(12).map { it.id to it.name }
     }
 
     private enum class WagonPick { NONE, LABOR, LEADER, ESCORT }
@@ -1410,13 +1671,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val state = campaign ?: return
         val site = selectedSite
         if (site == null) {
-            campaign = state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+            campaign = state.copy(log = (state.log + "先点一座自己的城。").takeLast(FieldRules.LOG_KEEP))
             return
         }
         val population = state.stocks[site.id]?.population ?: 0
         if (population < 1) {
             wagonPick = WagonPick.NONE
-            campaign = state.copy(log = (state.log + "城里没有民夫。").takeLast(18))
+            campaign = state.copy(log = (state.log + "城里没有民夫。").takeLast(FieldRules.LOG_KEEP))
             return
         }
         wagonLabor = 0
@@ -1490,16 +1751,17 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun pressBattle(id: String) {
         val state = campaign ?: return
         val map = atlas ?: return
+        val beforeLog = state.log
         when (id) {
             "march" -> {
                 val site = selectedSite
-                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(FieldRules.LOG_KEEP))
                 else FieldRules.deploy(state, site.id, map)
             }
             "wagon" -> beginWagon()
             "drop" -> {
                 val site = selectedSite
-                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(18))
+                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(FieldRules.LOG_KEEP))
                 else FieldRules.dropSiege(state, site.id, map)
             }
             "name" -> cycleName()
@@ -1507,22 +1769,23 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 nextTactic = Tactic.CHARGE
                 nextScheme = null
                 nextSiege = false
-                campaign = state.copy(log = (state.log + "下一击用冲锋。").takeLast(18))
+                campaign = state.copy(log = (state.log + "下一击用冲锋。").takeLast(FieldRules.LOG_KEEP))
             }
             "siege" -> armSiege()
             "sway" -> {
                 val captive = state.fighters.values.firstOrNull { it.alive && it.captiveOf == state.humanId }
                 val who = focusOfficer()
-                campaign = if (captive == null) state.copy(log = (state.log + "不能劝降。").takeLast(18))
+                campaign = if (captive == null) state.copy(log = (state.log + "不能劝降。").takeLast(FieldRules.LOG_KEEP))
                 else FieldRules.persuade(state, captive.id, who)
             }
             "turn" -> {
                 val before = state.bands.associate { it.id to Hex(it.q, it.r) }
-                campaign = FieldRules.endTurn(state, map)
+                campaign = FieldRules.endTurn(state, map, Season.linksOf(sites))
                 startEnemyMarches(before)
             }
             else -> pressSeason(id)
         }
+        hearBattle(beforeLog)
         refreshReach()
     }
 
@@ -1531,7 +1794,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val band = state.bands.find { it.id == selectedBandId } ?: return
         val members = ArrayList<String>()
         for (other in state.bands) {
-            if (other.forceId == band.forceId || other.soldiers <= 0) continue
+            if (!Diplomacy.wars(state, band.forceId, other.forceId) || other.soldiers <= 0) continue
             val dist = FieldRules.hexDist(band.q, band.r, other.q, other.r)
             if (dist <= attackRange(band)) members += other.members()
         }
@@ -1539,7 +1802,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val index = members.indexOf(namedOfficer)
         namedOfficer = members[(index + 1) % members.size]
         val name = state.fighters[namedOfficer]?.name ?: return
-        campaign = state.copy(log = (state.log + "点名$name。").takeLast(18))
+        campaign = state.copy(log = (state.log + "点名$name。").takeLast(FieldRules.LOG_KEEP))
     }
 
     private fun drawLabels() {
@@ -1615,6 +1878,18 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 return
             }
         }
+        if (overLog(screenX, screenY)) {
+            val hit = logHits.lastOrNull { row ->
+                val box = row.first
+                screenX.toFloat() in box.x..box.x + box.w && yUp.toFloat() in box.y..box.y + box.h
+            }
+            hit?.second?.hex?.let { lookAtHex(it) }
+            return
+        }
+        if (overMiniMap(screenX, screenY)) {
+            jumpMiniMap(screenX, screenY)
+            return
+        }
         for (panel in scene.panels) {
             if (screenX.toFloat() in panel.x..panel.x + panel.w && yUp.toFloat() in panel.y..panel.y + panel.h) return
         }
@@ -1649,7 +1924,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (fromHex != null) {
             val state = campaign
             val selected = state?.bands?.find { it.id == selectedBandId && it.forceId == state.humanId }
-            val enemyCity = state?.holds?.get(fromHex.id)?.forceId?.let { it != state.humanId } == true
+            val enemyCity = state?.holds?.get(fromHex.id)?.forceId?.let { Diplomacy.canFight(state, state.humanId, it) } == true
             val cityHex = cell ?: ground?.hexOf(fromHex.id)?.let { grid.at(it.q, it.r) }
             if (nextScheme != null && selected != null && enemyCity && cityHex != null &&
                 FieldRules.hexDist(selected.q, selected.r, cityHex.q, cityHex.r) <= attackRange(selected)
@@ -1705,10 +1980,32 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun press(id: String) {
         finishFx()
         val target = scene.buttons.find { it.id == id }
-        if (target == null || target.enabled) pressPulse[id] = Hud.PRESS_SECONDS
+        if (target == null || target.enabled) {
+            pressPulse[id] = Hud.PRESS_SECONDS
+            hear(if (id == "turn") Cue.TURN else Cue.CLICK)
+        }
+        if (briefing && id == "brief-close") {
+            briefing = false
+            briefingSeen = true
+            layoutButtons()
+            return
+        }
+        if (briefing) return
+        if (finished() && id == "again") {
+            restartCampaign()
+            return
+        }
+        if (finished() && id == "load") {
+            pressBattle("load")
+            layoutButtons()
+            return
+        }
         if (id.startsWith("menu-")) {
             if (id != "menu-war" || cityMenu == "menu-war") wagonPick = WagonPick.NONE
             pendingCity = null
+            pactOfficer = null
+            pactForce = null
+            techPick = false
             cityMenu = if (cityMenu == id) null else id
             layoutButtons()
             return
@@ -1739,7 +2036,19 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             return
         }
         when (id) {
+            "log-season" -> {
+                val state = campaign
+                if (state != null) {
+                    val map = atlas
+                    battleNotes = BattleLog.sync(battleNotes, state.log, state.season) { text ->
+                        if (map == null) null else BattleLog.locate(text, sites, map)
+                    }
+                }
+                logSeason = BattleLog.nextSeason(logSeason, battleNotes.map { it.season })
+                logScroll = 0
+            }
             "hex" -> showHex = !showHex
+            CityRealm.BUTTON -> showRealm = !showRealm
             "reset" -> {
                 val site = pendingForce?.let { Opening.seat(it) }?.let { byId[it.siteId] }
                 if (site != null) lookAt(site)
@@ -1763,11 +2072,38 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "march", "name", "charge", "sway", "turn", "siege",
             "train", "govern", "explore", "envoy",
-            "recruit", "drill", "build", "craft", "haul", "wagon", "stock", "drop",
-            "save", "load", "roster", "next", "search", "employ", "equip",
-            -> if (playBattle && !awaitingForce && mapReady()) pressBattle(id)
+            "recruit", "calm", "drill", "build", "craft", "tech", "haul", "wagon", "stock", "drop",
+            "save", "load", "roster", "find", "next", "search", "employ", "equip",
+            -> if (playBattle && !awaitingForce && mapReady() && (!finished() || id == "load")) pressBattle(id)
+            "again" -> restartCampaign()
             else -> if (id.startsWith("force-")) chooseForce(id.removePrefix("force-"))
         }
+        layoutButtons()
+    }
+
+    private fun restartCampaign() {
+        campaign = null
+        pendingForce = null
+        awaitingForce = true
+        briefing = false
+        rosterOpen = false
+        rosterQuery = ""
+        rosterCity = null
+        rosterId = null
+        rosterFilter = 0
+        selectedSite = null
+        selectedBandId = null
+        namedOfficer = null
+        cityMenu = null
+        wagonPick = WagonPick.NONE
+        closeCityOrder()
+        inspected = false
+        commandOpen = false
+        hasPick = false
+        menuSiteId = null
+        nextScheme = null
+        nextSiege = false
+        openCampaign()
         layoutButtons()
     }
 
@@ -1777,9 +2113,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val site = byId[seat.siteId] ?: return
         pendingForce = forceId
         awaitingForce = false
+        briefing = !briefingSeen && !skipFx()
         framed = true
         campaign?.let { state ->
-            campaign = state.copy(humanId = forceId, log = (listOf("你是${Names.forceOf(forceId)}，人在${seat.city}。") + state.log).takeLast(18))
+            campaign = state.copy(humanId = forceId, log = (listOf("你是${Names.forceOf(forceId)}，人在${seat.city}。") + state.log).takeLast(FieldRules.LOG_KEEP))
         }
         selectedBandId = null
         namedOfficer = null
@@ -1801,8 +2138,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun buttonActive(button: HudButton): Boolean = when {
         button.id == "hex" -> showHex
+        button.id == CityRealm.BUTTON -> showRealm
         button.id == pendingCity -> true
-        button.id.startsWith("officer-") -> button.id.removePrefix("officer-") == cityPick
+        button.id.startsWith("officer-") -> {
+            val id = button.id.removePrefix("officer-")
+            if (rosterOpen && cityMenu == "menu-talent") id == rosterId else id == cityPick
+        }
         else -> button.id == cityMenu
     }
 
@@ -1841,9 +2182,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         pendingCity = null
         cityPick = null
         viewedOfficer = null
+        pactOfficer = null
+        pactForce = null
+        techPick = false
     }
 
-    private fun FieldState.note(line: String) = copy(log = (log + line).takeLast(18))
+    private fun FieldState.note(line: String) = copy(log = (log + line).takeLast(FieldRules.LOG_KEEP))
 
     private fun schemeButtons(band: Band): List<Hud.SchemeButton> {
         val map = atlas
@@ -1927,9 +2271,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val officers = if (showCity && state != null && site != null) CityOrder.present(state, site.id, state.humanId) else emptyList()
         if (viewedOfficer != null && officers.none { it.id == viewedOfficer }) viewedOfficer = null
         if (cityPick != null && officers.none { it.id == cityPick }) cityPick = null
-        val showOfficers = showCity && (
+        val showPact = showCity && pactOfficer != null
+        val showTech = showCity && techPick
+        val showOfficers = showCity && !showPact && !showTech && (
             cityMenu == "menu-officers" || pendingCity?.let { it in CityOrder.needsOfficer } == true
         )
+        val showRoster = showCity && rosterOpen && cityMenu == "menu-talent" && pendingCity == null && !showPact && !showTech
         val heading = when {
             band != null && band.supply -> "后勤"
             band != null && state != null -> officerName(state, band)
@@ -1938,6 +2285,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         val info = when {
             band != null && state != null -> unitFacts(state, band)
+            showPact && state != null -> pactFacts(state)
+            showTech && state != null -> techFacts(state)
+            showRoster && state != null -> rosterFacts(state)
             showOfficers && state != null && site != null -> officerFacts(state, site)
             site != null && state != null -> cityFacts(state, site)
             else -> emptyList()
@@ -1960,16 +2310,94 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             } else null,
             schemeButtons = if (ownOfficer && band != null) schemeButtons(band) else null,
             siegeReady = if (ownOfficer && state != null && band != null) FieldRules.siegeReady(state, band) else true,
-            names = if (showOfficers) officers.map { it.id to it.name } else emptyList(),
+            names = when {
+                showPact && state != null && pactForce == null ->
+                    Diplomacy.others(state, state.humanId).map { it to Names.forceOf(it) }
+                showPact -> listOf("ally" to "结好", "truce" to "停战", "tribute" to "进贡")
+                showTech -> TechKind.entries.map { it.id to it.label }
+                showRoster && state != null -> rosterNames(state)
+                showOfficers -> officers.map { it.id to it.name }
+                else -> emptyList()
+            },
             confirm = showCity && pendingCity != null,
             confirmEnabled = pendingCity?.let { CityOrder.canRun(it, cityPick) } == true,
+            hintLine = if (previewCost != null && previewLeft != null) Hud.marchHint(previewCost!!, previewLeft!!) else null,
+            logFilter = Hud.logFilterLabel(logSeason),
             awaitingMap = awaitingMap,
             bakeFailed = bakeFailed,
+            outcome = if (playBattle && !awaitingForce) campaign?.let { Verdict.of(it) } ?: Outcome.OPEN else Outcome.OPEN,
+            briefing = briefing,
         )
+    }
+
+    private fun pactFacts(state: FieldState): List<String> {
+        val envoy = pactOfficer?.let { state.fighters[it] }
+        val lines = ArrayList<String>()
+        if (envoy != null) lines += "${envoy.name}  魅${envoy.charm}"
+        val other = pactForce
+        if (other == null) lines += "先点一方势力。"
+        else {
+            lines += Names.forceOf(other)
+            lines += "结好花费${Diplomacy.FRIEND_GOLD}，魅力满${Diplomacy.FRIEND_CHARM}才接受。"
+            lines += "停战花费${Diplomacy.TRUCE_GOLD}，魅力满${Diplomacy.TRUCE_CHARM}才接受，停${Diplomacy.TRUCE_SEASONS}旬。"
+            lines += "进贡金钱${Diplomacy.TRIBUTE_GOLD}、粮草${Diplomacy.TRIBUTE_FOOD}，对方收下。"
+        }
+        lines += Diplomacy.notes(state, state.humanId)
+        return lines
+    }
+
+    private fun pickPact(id: String) {
+        val state = campaign ?: return
+        val site = selectedSite?.id ?: return
+        val who = pactOfficer ?: return
+        if (pactForce == null) {
+            if (Diplomacy.others(state, state.humanId).none { it == id }) return
+            pactForce = id
+            campaign = state.note("再点结好、停战或进贡。")
+            return
+        }
+        val other = pactForce ?: return
+        campaign = when (id) {
+            "ally" -> Diplomacy.friend(state, site, who, other)
+            "truce" -> Diplomacy.truce(state, site, who, other)
+            "tribute" -> Diplomacy.tribute(state, site, who, other)
+            else -> return
+        }
+        pactOfficer = null
+        pactForce = null
+    }
+
+    private fun techFacts(state: FieldState): List<String> {
+        val lines = ArrayList<String>()
+        lines += Tech.facts()
+        lines += Tech.notes(state, state.humanId)
+        return lines
+    }
+
+    private fun pickTech(id: String) {
+        val state = campaign ?: return
+        val site = selectedSite?.id ?: return
+        if (TechKind.entries.none { it.id == id }) return
+        campaign = Tech.learn(state, site, id)
+        techPick = false
     }
 
     private fun viewOfficer(id: String) {
         val state = campaign ?: return
+        if (pactOfficer != null) {
+            pickPact(id)
+            return
+        }
+        if (techPick) {
+            pickTech(id)
+            return
+        }
+        if (rosterOpen && cityMenu == "menu-talent") {
+            val fighter = rosterPeople(state).find { it.id == id } ?: return
+            rosterId = fighter.id
+            campaign = showCard(state, rosterHead(rosterPeople(state)))
+            return
+        }
         val site = selectedSite ?: return
         val fighter = CityOrder.present(state, site.id, state.humanId).find { it.id == id } ?: return
         cityPick = fighter.id
@@ -1987,6 +2415,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             return
         }
         pendingCity = id
+        pactOfficer = null
+        pactForce = null
+        techPick = false
         campaign = state.note(if (CityOrder.canRun(id, cityPick)) "再点执行。" else "先点一名在城武将。")
     }
 
@@ -2011,8 +2442,20 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 if (who == null || wild == null) state.note("先点一名自己的人，城里也要有在野武将。")
                 else Season.employ(state, wild.id, who)
             }
+            "envoy" -> {
+                if (who == null) state.note("先点一名在城武将。")
+                else {
+                    pactOfficer = who
+                    pactForce = null
+                    state.note("先点一方势力。")
+                }
+            }
             "march" -> if (site == null || map == null) state.note("先点一座自己的城。") else FieldRules.deploy(state, site, map)
             "recruit" -> cityAct(state, site) { Season.recruit(state, it) }
+            "calm" -> {
+                if (who == null || site == null) state.note("先点一名在城武将。")
+                else Season.calm(state, site, who)
+            }
             "drill" -> cityAct(state, site) { Season.drill(state, it) }
             "stock" -> cityAct(state, site) { Season.prepareSiege(state, it) }
             "haul" -> cityAct(state, site) { Season.transport(state, it, Season.linksOf(sites)) }
@@ -2022,6 +2465,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 Season.build(state, it, kind)
             }
             "craft" -> cityAct(state, site) { Season.craft(state, it) }
+            "tech" -> {
+                techPick = true
+                state.note("先点一项。")
+            }
             "save" -> {
                 Season.save(state)
                 state.note("第 ${state.season} 旬存档了。")
@@ -2043,6 +2490,71 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val slot = scene.logSlot ?: return false
         val yUp = Gdx.graphics.height - screenY
         return screenX.toFloat() in slot.x..slot.x + slot.w && yUp.toFloat() in slot.y..slot.y + slot.h
+    }
+
+    private fun miniSlot(): HudRect? {
+        if (!scene.inPlay || !mapReady()) return null
+        return MiniMap.slot(
+            Gdx.graphics.width.toFloat(),
+            Gdx.graphics.height.toFloat(),
+            scene.scale,
+            scene.logSlot,
+        )
+    }
+
+    private fun overMiniMap(screenX: Int, screenY: Int): Boolean {
+        val slot = miniSlot() ?: return false
+        val yUp = (Gdx.graphics.height - screenY).toFloat()
+        return MiniMap.contains(slot, screenX.toFloat(), yUp)
+    }
+
+    private fun jumpMiniMap(screenX: Int, screenY: Int) {
+        val slot = miniSlot() ?: return
+        val yUp = (Gdx.graphics.height - screenY).toFloat()
+        val (worldX, worldY) = MiniMap.worldAt(slot, screenX.toFloat(), yUp)
+        camera.position.set(worldX, worldY, 0f)
+        clampCamera()
+        camera.update()
+    }
+
+    private fun drawMiniMapPaper() {
+        val slot = miniSlot() ?: return
+        drawPaper(slot, scene.scale)
+    }
+
+    private fun drawMiniMapThumb() {
+        val slot = miniSlot() ?: return
+        val map = mapTexture ?: return
+        batch.draw(map, slot.x, slot.y, slot.w, slot.h)
+    }
+
+    private fun drawMiniMapLabel() {
+        val slot = miniSlot() ?: return
+        font.data.setScale(scene.scale * 0.72f)
+        font.color = Color(0.16f, 0.12f, 0.08f, 1f)
+        font.draw(batch, MiniMap.LABEL, slot.x, slot.y + slot.h + 16f * scene.scale)
+    }
+
+    private fun drawMiniMapCities() {
+        val slot = miniSlot() ?: return
+        val half = MiniMap.CITY_DOT * scene.scale
+        for (site in sites) {
+            val (x, y) = MiniMap.cityAt(slot, site.x, site.y)
+            val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
+            shapes.color = tint
+            shapes.rect(x - half, y - half, half * 2f, half * 2f)
+        }
+    }
+
+    private fun drawMiniMapView() {
+        val slot = miniSlot() ?: return
+        val viewW = camera.viewportWidth * camera.zoom
+        val viewH = camera.viewportHeight * camera.zoom
+        val box = MiniMap.viewBox(slot, camera.position.x, camera.position.y, viewW, viewH)
+        if (box.w < 2f || box.h < 2f) return
+        shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
+        Gdx.gl.glLineWidth(1.8f)
+        shapes.rect(box.x, box.y, box.w, box.h)
     }
 
     private fun pan(dx: Int, dy: Int) {
@@ -2143,8 +2655,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 val hit = buttonAt(screenX, screenY)
                 heldButton = hit?.id
                 hoverButton = hit?.takeIf { it.enabled }?.id
-                dragging = hit == null
+                dragging = hit == null && !overMiniMap(screenX, screenY)
                 logDrag = hit == null && overLog(screenX, screenY)
+                hoverMarch(screenX, screenY)
                 logDragDy = 0f
             }
             if (Gdx.input.isTouched(0) && Gdx.input.isTouched(1)) {
@@ -2203,6 +2716,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         override fun mouseMoved(screenX: Int, screenY: Int): Boolean {
             hoverButton = buttonAt(screenX, screenY)?.takeIf { it.enabled }?.id
+            hoverMarch(screenX, screenY)
+            layoutButtons()
             return false
         }
 
@@ -2225,10 +2740,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         override fun keyDown(keycode: Int): Boolean {
             when (keycode) {
-                Input.Keys.H -> showHex = !showHex
-                Input.Keys.R -> press("reset")
-                Input.Keys.ENTER -> if (playBattle) press("turn")
-                Input.Keys.N -> if (playBattle) press("name")
+                Input.Keys.H -> if (!briefing) showHex = !showHex
+                Input.Keys.R -> if (!briefing) press("reset")
+                Input.Keys.ESCAPE -> if (briefing) press("brief-close")
+                Input.Keys.ENTER -> if (playBattle && !briefing) press("turn")
+                Input.Keys.N -> if (playBattle && !briefing) press("name")
             }
             return true
         }

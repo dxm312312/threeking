@@ -79,6 +79,16 @@ class SeasonTest {
         val state = home(lord).let { it.copy(fighters = it.fighters + ("guest" to wild)) }
         val found = Season.roster(state, RosterFilter.WILD, null)
         assertEquals(listOf("guest"), found.map { it.id })
+        val named = Season.roster(state, RosterFilter.ALL, null, "在野")
+        assertEquals(listOf("guest"), named.map { it.id })
+        assertTrue(Season.roster(state, RosterFilter.FORCE, null, "在野").isEmpty())
+        assertEquals(listOf("cao"), Season.roster(state, RosterFilter.FORCE, "xuchang").map { it.id })
+        val yuan = wild.copy(id = "yan", name = "颜良", forceId = "yuan", city = "ye")
+        val realm = state.copy(fighters = state.fighters + ("yan" to yuan))
+        assertEquals(listOf("yan"), Season.roster(realm, RosterFilter.ALL, null, forceId = "yuan").map { it.id })
+        assertEquals("xuchang", Season.lookup("许昌", mapOf("许昌" to "xuchang")).cityId)
+        assertEquals("关羽", Season.lookup("关羽", mapOf("许昌" to "xuchang")).query)
+        assertTrue(Season.lookup("  ", emptyMap()).clear)
         assertTrue(Season.search(state).log.any { "在野甲" in it })
         var joined = false
         for (seed in 1..30) {

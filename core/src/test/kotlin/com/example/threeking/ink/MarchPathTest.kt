@@ -32,4 +32,24 @@ class MarchPathTest {
         val mid = anim.at(0.5f, point)!!
         assertTrue(mid.first > 0.4f && mid.first < 0.6f)
     }
+
+    @Test
+    fun battleLogKeepsSeasonAndFindsTheCity() {
+        val notes = BattleLog.sync(emptyList(), listOf("许昌入粮。", "旬结束。"), 2) { null }
+        assertEquals(listOf(2, 2), notes.map { it.season })
+        val kept = BattleLog.sync(notes, listOf("许昌入粮。", "旬结束。", "邺出征。"), 3) { null }
+        assertEquals(listOf(2, 2, 3), kept.map { it.season })
+        assertEquals(listOf("邺出征。"), BattleLog.shown(kept, 3).map { it.text })
+        assertEquals(2, BattleLog.nextSeason(null, listOf(2, 3)))
+        assertEquals(3, BattleLog.nextSeason(2, listOf(2, 3)))
+        assertEquals(null, BattleLog.nextSeason(3, listOf(2, 3)))
+        assertEquals("全部", BattleLog.label(null))
+        assertEquals("第3旬", BattleLog.label(3))
+        val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
+        TerrainField.bindSites(sites)
+        val grid = HexGrid()
+        val atlas = HexAtlas(grid, sites)
+        val hex = BattleLog.locate("许昌入粮。", sites, atlas)
+        assertEquals(atlas.hexOf("xuchang"), hex)
+    }
 }

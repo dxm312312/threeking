@@ -163,7 +163,9 @@ class MapDataTest {
         }
         assertTrue("许昌到官渡旁边应有不靠路的平原", foundFar)
 
+        assertEquals(2048, InkBake.SIZE)
         val pixels = InkBake.raster(InkStyle.WASH, sites)
+        assertEquals(InkBake.SIZE * InkBake.SIZE, pixels.size)
         val road = sample(pixels, midX, midY)
         val plain = sample(pixels, farX, farY)
         val roadLuma = luma(road)

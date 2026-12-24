@@ -55,8 +55,8 @@ data class HudScene(
 
 /** 点城之后哪些命令要先选将、哪些只要再点一次执行。 */
 object CityOrder {
-    val needsOfficer = setOf("govern", "recruit", "train", "search", "employ", "march", "drill", "stock")
-    val confirmOnly = setOf("save", "load", "haul", "build", "craft")
+    val needsOfficer = setOf("govern", "recruit", "train", "search", "employ", "march", "drill", "stock", "envoy", "calm")
+    val confirmOnly = setOf("save", "load", "haul", "build", "craft", "tech")
 
     fun waits(id: String) = id in needsOfficer || id in confirmOnly
 
@@ -90,9 +90,11 @@ object Hud {
             listOf(
                 "govern" to "内政",
                 "recruit" to "征兵",
+                "calm" to "安民",
                 "train" to "训练",
                 "build" to "设施",
                 "craft" to "工坊",
+                "tech" to "技术",
                 "haul" to "运输",
                 "save" to "存档",
                 "load" to "读档",
@@ -107,6 +109,7 @@ object Hud {
                 "employ" to "登用",
                 "envoy" to "外交",
                 "roster" to "名册",
+                "find" to "查找",
                 "next" to "下一位",
             ),
         ),
@@ -144,16 +147,53 @@ object Hud {
 
     val styleCommands = listOf(
         "hex" to "格线",
+        CityRealm.BUTTON to CityRealm.LABEL,
         "reset" to "复位",
     )
 
     fun playHint() = "点城或部队，再点命令。"
 
+    fun marchHint(cost: Int, left: Int) = "花费${cost}，还剩${left}。"
+
+    fun logFilterLabel(season: Int?) = BattleLog.label(season)
+
+    fun briefingTitle() = "操作说明"
+
+    fun briefingClose() = "关闭"
+
+    fun briefingLines() = listOf(
+        "点城或部队，再点命令。拖动平移，滚轮缩放。",
+        "点格子看地形，点城关看名字。",
+        "点自己的城，再点内政、人才、军事或将领。",
+        "先点一名在城武将，再点执行。",
+        "点自己城外的部队，再点格子移动，或点敌军交战。",
+        "城里的部队要先出征。上下左右算一步。",
+        "骑兵一旬10点移动力，其他兵种8点。",
+        "点结束回合后，其他势力会守城、出兵、占城。",
+        "占有全部城关港算统一。一座城都不剩算败亡。",
+        "存档、读档在内政里。",
+    )
+
     fun awaitHint() = "选一方势力。选完会对准主公所在的城。"
 
-    fun bakeHint() = "底图烘焙中。"
+    fun bakeHint() = "底图加载中。"
 
     fun bakeFailedHint() = "底图烘焙失败。"
+
+    const val LOAD_CYCLE = 1.2f
+
+    fun loadFill(clock: Float): Float {
+        val cycle = LOAD_CYCLE
+        var t = clock % cycle
+        if (t < 0f) t += cycle
+        return t / cycle
+    }
+
+    fun loadTrack(panel: HudRect, scale: Float): HudRect {
+        val pad = 28f * scale
+        val h = 12f * scale
+        return HudRect(panel.x + pad, panel.y + 28f * scale, panel.w - pad * 2f, h)
+    }
 
     fun browseHint() = "拖动平移，滚轮缩放。点格子看地形，点城关看名字。"
 
@@ -187,6 +227,12 @@ object Hud {
 
     fun requiredText(): String = buildString {
         append(playHint())
+        append(marchHint(3, 5))
+        append(logFilterLabel(null))
+        append(logFilterLabel(12))
+        append(briefingTitle())
+        append(briefingClose())
+        for (line in briefingLines()) append(line)
         append(awaitHint())
         append(bakeHint())
         append(bakeFailedHint())
@@ -200,11 +246,21 @@ object Hud {
             for ((_, label) in group.commands) append(label)
         }
         for ((_, label) in styleCommands) append(label)
-        append("所属人口粮草金钱士兵城墙设施守将兵力士气统率位置在无在城武将执行先点一名再")
+        append("所属人口粮草金钱士兵治安城墙设施守将兵力士气统率位置在无在城武将执行先点一名再")
         append("民夫兵马将领不带点一名看属性忠诚")
         append("计策火攻水攻埋伏夜袭邻水地形要贴河要林丘水上已交战后勤城外")
         append("0123456789")
         append("建安五年官渡")
+        append(Verdict.title(Outcome.UNITED))
+        append(Verdict.title(Outcome.FALLEN))
+        append(Verdict.line(Outcome.UNITED))
+        append(Verdict.line(Outcome.FALLEN))
+        append("再开一局")
+        append("读档")
+        append("结好停战进贡往来还剩旬到期拒绝已经没有城池不能和自己往来先点一方势力")
+        append("技术农桑铁器舟船学成已经花费先点一项入粮按三分之一武器攻击加到渡河减无")
+        append("安民治安升到降到减半低于离开已经到顶")
+        append(MiniMap.LABEL)
     }
 
     fun scene(
@@ -228,9 +284,15 @@ object Hud {
         confirmEnabled: Boolean = true,
         awaitingMap: Boolean = false,
         bakeFailed: Boolean = false,
+        outcome: Outcome = Outcome.OPEN,
+        briefing: Boolean = false,
+        hintLine: String? = null,
+        logFilter: String = "全部",
     ): HudScene {
         if (awaitingMap || bakeFailed) return bakeWait(screenW, screenH, bakeFailed)
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
+        if (outcome != Outcome.OPEN) return resultBoard(screenW, screenH, outcome)
+        if (briefing) return briefingBoard(screenW, screenH)
         val scale = uiScale(screenH)
         val gap = 8f * scale
         val margin = 16f * scale
@@ -245,7 +307,7 @@ object Hud {
         }
         val playing = playBar(
             screenW, screenH, scale, margin, gap, cityName, openMenu, season, forceName, unitTitle, info, infoTitle,
-            warCommands, schemeButtons, siegeReady, names, confirm, confirmEnabled,
+            warCommands, schemeButtons, siegeReady, names, confirm, confirmEnabled, hintLine, logFilter,
         )
         buttons += playing.buttons
         panels += playing.panels
@@ -291,6 +353,8 @@ object Hud {
         names: List<Pair<String, String>>,
         confirm: Boolean,
         confirmEnabled: Boolean,
+        hintLine: String?,
+        logFilter: String,
     ): PlayBar {
         val buttons = ArrayList<HudButton>()
         val who = forceName.ifBlank { "你" }
@@ -299,9 +363,19 @@ object Hud {
         val hintH = 36f * scale
         val logH = (160f * scale).coerceIn(140f * scale, 180f * scale)
         val logSlot = HudRect(0f, hintH, logW, logH)
-        val hint = HudText(playHint(), margin, hintH - 12f * scale, screenW - margin * 2)
+        val hint = HudText(hintLine ?: playHint(), margin, hintH - 12f * scale, screenW - margin * 2)
         val bar = logSlot
         val panels = arrayListOf(HudRect(0f, 0f, screenW, hintH), bar)
+        val filterH = (36f * scale).coerceAtMost(logH * 0.28f)
+        val filterW = buttonWidth(logFilter, scale).coerceAtMost(logW - 16f * scale)
+        buttons += HudButton(
+            "log-season",
+            logFilter,
+            logSlot.x + logSlot.w - filterW - 8f * scale,
+            logSlot.y + logSlot.h - filterH - 6f * scale,
+            filterW,
+            filterH,
+        )
         val city = if (warCommands == null) cityGroups else cityGroups.map { group ->
             if (group.id == "menu-war") group.copy(commands = warCommands) else group
         }
@@ -511,11 +585,79 @@ object Hud {
 
     private fun bakeWait(screenW: Float, screenH: Float, failed: Boolean): HudScene {
         val scale = uiScale(screenH)
+        val width = (420f * scale).coerceAtMost(screenW - 48f * scale)
+        val height = 140f * scale
+        val panel = HudRect((screenW - width) / 2f, (screenH - height) / 2f, width, height)
+        val hint = HudText(
+            if (failed) bakeFailedHint() else bakeHint(),
+            panel.x + 28f * scale,
+            panel.y + height - 40f * scale,
+            width - 56f * scale,
+        )
+        return HudScene(emptyList(), listOf(panel), hint, null, null, null, scale, false)
+    }
+
+    private fun briefingBoard(screenW: Float, screenH: Float): HudScene {
+        val scale = uiScale(screenH)
+        val margin = 24f * scale
+        val width = (720f * scale).coerceAtMost(screenW - margin * 2f)
+        val inner = width - 36f * scale
+        val bh = buttonHeight(scale)
+        val lines = briefingLines()
+        var lineH = 32f * scale
+        val titleH = 40f * scale
+        var height = titleH + lines.size * lineH + bh + 52f * scale
+        val maxH = screenH - margin * 2f
+        if (height > maxH) {
+            lineH = ((maxH - titleH - bh - 52f * scale) / lines.size).coerceAtLeast(22f * scale)
+            height = (titleH + lines.size * lineH + bh + 52f * scale).coerceAtMost(maxH)
+        }
+        val left = (screenW - width) / 2f
+        val bottom = ((screenH - height) / 2f).coerceAtLeast(margin)
+        val panel = HudRect(left, bottom, width, height)
+        val title = HudText(briefingTitle(), left + 18f * scale, bottom + height - 28f * scale, inner)
+        var baseline = title.y - titleH
+        val texts = lines.map { line ->
+            val text = HudText(line, left + 18f * scale, baseline, inner)
+            baseline -= lineH
+            text
+        }
+        val closeW = buttonWidth(briefingClose(), scale)
+        val button = HudButton(
+            "brief-close",
+            briefingClose(),
+            left + (width - closeW) / 2f,
+            bottom + 16f * scale,
+            closeW,
+            bh,
+        )
+        return HudScene(listOf(button), listOf(panel), null, null, title, null, scale, false, texts)
+    }
+
+    private fun resultBoard(screenW: Float, screenH: Float, outcome: Outcome): HudScene {
+        val scale = uiScale(screenH)
+        val w = 168f * scale
+        val h = 56f * scale
+        val gap = 16f * scale
+        val totalW = w * 2 + gap
+        val left = (screenW - totalW) / 2f
+        val bottom = (screenH - h) / 2f
+        val buttons = listOf(
+            HudButton("again", "再开一局", left, bottom, w, h),
+            HudButton("load", "读档", left + w + gap, bottom, w, h),
+        )
+        val pad = 12f * scale
+        val panel = HudRect(left - pad, bottom - pad, totalW + pad * 2, h + pad * 2 + 72f * scale)
         val hintH = 64f * scale
         val hintX = 196f
-        val hint = HudText(if (failed) bakeFailedHint() else bakeHint(), hintX, screenH - 28f * scale, screenW - hintX - 24f * scale)
+        val hint = HudText(
+            Verdict.title(outcome) + "。" + Verdict.line(outcome),
+            hintX,
+            screenH - 28f * scale,
+            screenW - hintX - 24f * scale,
+        )
         val hintPanel = HudRect(0f, screenH - hintH, screenW, hintH)
-        return HudScene(emptyList(), listOf(hintPanel), hint, null, null, null, scale, false)
+        return HudScene(buttons, listOf(panel, hintPanel), hint, null, null, null, scale, false)
     }
 
     private fun forcePicker(screenW: Float, screenH: Float, seats: List<Pair<String, String>>): HudScene {
