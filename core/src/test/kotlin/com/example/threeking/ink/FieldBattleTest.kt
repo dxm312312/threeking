@@ -550,13 +550,7 @@ class FieldBattleTest {
     @Test
     fun year200UsesTheRosterAndSkipsTheDead() {
         val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
-        val by = sites.associateBy { it.id }
-        TerrainField.roads = sites.flatMap { site ->
-            site.links.filter { it > site.id }.mapNotNull { link ->
-                by[link]?.let { TerrainField.Seg(site.x, site.y, it.x, it.y) }
-            }
-        }
-        TerrainField.ports = sites.filter { it.kind == SiteKind.PORT }.map { it.x to it.y }
+        TerrainField.bindSites(sites)
         val grid = HexGrid()
         val front = FieldPlay.open(sites, grid)
         assertTrue(front.state.fighters.size >= 650)

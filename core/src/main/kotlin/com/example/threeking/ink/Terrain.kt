@@ -31,8 +31,30 @@ object TerrainField {
     private const val YANGTZE_W = 0.014f
     private const val HAN_W = 0.008f
     private const val ROAD_GRID = 48
+    const val ROAD_HALF = 0.008f
+    const val ROAD_FADE = 0.013f
+    private const val ROAD_PAD = 0.016f
+
+    fun bindSites(sites: List<Site>) {
+        val byId = sites.associateBy { it.id }
+        roads = sites.flatMap { site ->
+            site.links.filter { it > site.id }.mapNotNull { link ->
+                byId[link]?.let { Seg(site.x, site.y, it.x, it.y) }
+            }
+        }
+        ports = sites.filter { it.kind == SiteKind.PORT }.map { it.x to it.y }
+    }
 
     fun terrainAt(x: Float, y: Float): Terrain {
+        val ground = groundAt(x, y)
+        if (ground == Terrain.PLAIN || ground == Terrain.GRASS || ground == Terrain.FOREST) {
+            if (nearRoad(x, y)) return Terrain.ROAD
+        }
+        return ground
+    }
+
+    /** 不含道路覆盖的地面，给底图上色用。 */
+    fun groundAt(x: Float, y: Float): Terrain {
         if (!Geo.landAt(x, y)) return Terrain.SEA
         val yellow = Geo.distToChain(x, y, Geo.yellow)
         val yangtze = Geo.distToChain(x, y, Geo.yangtze)
@@ -48,7 +70,11 @@ object TerrainField {
             return Terrain.MOUNTAIN
         }
         if (peak < 0.052f) return Terrain.HILL
-        if (nearRoad(x, y)) return Terrain.ROAD
+        return coverAt(x, y)
+    }
+
+    /** 山和丘底下的地面，给底图上色，避免再画出圆斑。 */
+    fun coverAt(x: Float, y: Float): Terrain {
         if (forested(x, y)) return Terrain.FOREST
         if (grassland(x, y)) return Terrain.GRASS
         return Terrain.PLAIN
@@ -78,30 +104,33 @@ object TerrainField {
         return best
     }
 
-    private fun nearRoad(x: Float, y: Float): Boolean {
+    fun roadDistance(x: Float, y: Float): Float {
         val buckets = roadBuckets ?: buildRoadBuckets().also { roadBuckets = it }
         val qx = (x * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
         val qy = (y * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
+        var best = 9f
         for (dy in -1..1) {
             for (dx in -1..1) {
                 val ix = qx + dx
                 val iy = qy + dy
                 if (ix !in 0 until ROAD_GRID || iy !in 0 until ROAD_GRID) continue
                 for (seg in buckets[iy * ROAD_GRID + ix]) {
-                    if (Geo.distToSeg(x, y, seg.ax, seg.ay, seg.bx, seg.by) < 0.008f) return true
+                    best = min(best, Geo.distToSeg(x, y, seg.ax, seg.ay, seg.bx, seg.by))
                 }
             }
         }
-        return false
+        return best
     }
+
+    private fun nearRoad(x: Float, y: Float): Boolean = roadDistance(x, y) < ROAD_HALF
 
     private fun buildRoadBuckets(): Array<MutableList<Seg>> {
         val buckets = Array(ROAD_GRID * ROAD_GRID) { mutableListOf<Seg>() }
         for (seg in roads) {
-            val minX = minOf(seg.ax, seg.bx) - 0.01f
-            val maxX = maxOf(seg.ax, seg.bx) + 0.01f
-            val minY = minOf(seg.ay, seg.by) - 0.01f
-            val maxY = maxOf(seg.ay, seg.by) + 0.01f
+            val minX = minOf(seg.ax, seg.bx) - ROAD_PAD
+            val maxX = maxOf(seg.ax, seg.bx) + ROAD_PAD
+            val minY = minOf(seg.ay, seg.by) - ROAD_PAD
+            val maxY = maxOf(seg.ay, seg.by) + ROAD_PAD
             val x0 = (minX * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
             val x1 = (maxX * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)
             val y0 = (minY * ROAD_GRID).toInt().coerceIn(0, ROAD_GRID - 1)

@@ -42,6 +42,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var cityTexture: Texture
     private lateinit var soldierTexture: Texture
     private lateinit var cartTexture: Texture
+    private lateinit var mountainTextures: Array<Texture>
 
     private var style = InkStyle.WASH
     private var showHex = true
@@ -119,11 +120,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         soldierTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         cartTexture = Texture(Gdx.files.internal("map/cart.png"))
         cartTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        mountainTextures = Array(MOUNTAIN_STAMPS) { index ->
+            Texture(Gdx.files.internal("map/mountain-${index + 1}.png")).also {
+                it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            }
+        }
         shotDir = shotDirectory(args)
         sites = SiteIO.parse(Gdx.files.internal("map/sites.json").readString("UTF-8"))
         byId = sites.associateBy { it.id }
-        TerrainField.roads = roadsOf(sites)
-        TerrainField.ports = sites.filter { it.kind == SiteKind.PORT }.map { it.x to it.y }
+        TerrainField.bindSites(sites)
         grid = HexGrid()
         atlas = HexAtlas(grid, sites)
         loadFont()
@@ -200,6 +205,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         cityTexture.dispose()
         soldierTexture.dispose()
         cartTexture.dispose()
+        mountainTextures.forEach { it.dispose() }
     }
 
     private fun bakeSync() {
@@ -300,7 +306,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        paintRoads()
         if (inPlay && reach.isNotEmpty()) {
             shapes.color = Color(0.22f, 0.38f, 0.24f, 0.42f)
             for (hex in reach) {
@@ -361,6 +366,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.end()
         batch.projectionMatrix = camera.combined
         batch.begin()
+        paintMountains()
         paintPasses()
         paintCityMarks()
         if (inPlay) paintFieldBands()
@@ -452,6 +458,24 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         font.draw(batch, layout, text.x, text.y)
     }
 
+    /** 山峰贴图盖住原来的圆形高山。 */
+    private fun paintMountains() {
+        batch.color = Color(0.30f, 0.26f, 0.20f, 0.94f)
+        for ((index, peak) in Geo.peaks.withIndex()) {
+            val texture = mountainTextures[index % mountainTextures.size]
+            val width = MOUNTAIN_WIDTH * peak.scale
+            val height = width * texture.height / texture.width.toFloat()
+            batch.draw(
+                texture,
+                peak.x - width / 2f,
+                worldY(peak.y) - height * 0.42f,
+                width,
+                height,
+            )
+        }
+        batch.color = Color.WHITE
+    }
+
     /** 关隘画成山口城门，按原图比例铺在格子上。 */
     private fun passWidth(): Float = grid.size * 1.36f
 
@@ -531,38 +555,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             font.draw(batch, text, left, base)
         }
         font.data.setScale(1f)
-    }
-
-    /** 城关之间铺土路，不再拉细线。路宽跟着格子走，放大后仍是一条路。 */
-    private fun paintRoads() {
-        val shoulder = grid.size * 0.86f
-        val bed = grid.size * 0.70f
-        shapes.color = Color(0.50f, 0.40f, 0.26f, 0.92f)
-        forEachLink { from, to -> fillRoad(from.x, worldY(from.y), to.x, worldY(to.y), shoulder) }
-        shapes.color = Color(0.66f, 0.56f, 0.38f, 0.96f)
-        forEachLink { from, to -> fillRoad(from.x, worldY(from.y), to.x, worldY(to.y), bed) }
-        shapes.color = Color(0.66f, 0.56f, 0.38f, 0.96f)
-        for (site in sites) {
-            shapes.circle(site.x, worldY(site.y), bed * 0.5f)
-        }
-    }
-
-    private fun forEachLink(draw: (Site, Site) -> Unit) {
-        for (site in sites) {
-            val other = site.links.mapNotNull { byId[it] }.filter { it.id > site.id }
-            for (next in other) draw(site, next)
-        }
-    }
-
-    private fun fillRoad(ax: Float, ay: Float, bx: Float, by: Float, width: Float) {
-        val dx = bx - ax
-        val dy = by - ay
-        val len = hypot(dx, dy)
-        if (len < 0.0001f) return
-        val nx = -dy / len * width * 0.5f
-        val ny = dx / len * width * 0.5f
-        shapes.triangle(ax + nx, ay + ny, ax - nx, ay - ny, bx + nx, by + ny)
-        shapes.triangle(ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny)
     }
 
     private fun paintSites() {
@@ -2025,19 +2017,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         else -> Color(0.45f, 0.40f, 0.34f, 1f)
     }
 
-    private fun roadsOf(sites: List<Site>): List<TerrainField.Seg> {
-        val by = sites.associateBy { it.id }
-        val segs = ArrayList<TerrainField.Seg>()
-        for (site in sites) {
-            for (link in site.links) {
-                if (site.id > link) continue
-                val other = by[link] ?: continue
-                segs += TerrainField.Seg(site.x, site.y, other.x, other.y)
-            }
-        }
-        return segs
-    }
-
     private fun applyShot(shot: Shot) {
         style = shot.style
         showHex = shot.hex
@@ -2216,6 +2195,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             Shot("style-b.png", InkStyle.WASH, false, 1f, 0.5f, 0.5f, null),
             Shot("style-c.png", InkStyle.SEAL, true, 1f, 0.5f, 0.5f, null),
         )
+
+        private const val MOUNTAIN_STAMPS = 8
+        private const val MOUNTAIN_WIDTH = 0.078f
 
         fun shotDirectory(args: Array<String>): String? {
             val index = args.indexOf("--shots")

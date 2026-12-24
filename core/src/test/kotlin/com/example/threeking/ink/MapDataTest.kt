@@ -16,13 +16,7 @@ class MapDataTest {
         assertEquals(8, sites.count { it.kind == SiteKind.PORT })
         for (site in sites) assertTrue(site.name, Geo.landAt(site.x, site.y))
 
-        val by = sites.associateBy { it.id }
-        TerrainField.roads = sites.flatMap { site ->
-            site.links.filter { it > site.id }.mapNotNull { link ->
-                by[link]?.let { TerrainField.Seg(site.x, site.y, it.x, it.y) }
-            }
-        }
-        TerrainField.ports = sites.filter { it.kind == SiteKind.PORT }.map { it.x to it.y }
+        TerrainField.bindSites(sites)
         val grid = HexGrid()
         assertTrue("格子太少 ${grid.cells.size}", grid.cells.size in 1700..8000)
         assertTrue(grid.cells.any { it.terrain == Terrain.MOUNTAIN })
@@ -32,6 +26,7 @@ class MapDataTest {
         assertTrue(grid.cells.any { it.terrain == Terrain.PLAIN })
         assertTrue(grid.cells.any { it.terrain == Terrain.PLANK })
         assertTrue(grid.cells.any { it.terrain == Terrain.FORD })
+        assertTrue(grid.cells.any { it.terrain == Terrain.ROAD })
         assertTrue(grid.cells.any { it.terrain == Terrain.GRASS && it.x < 0.36f && it.y < 0.36f })
         assertTrue(grid.cells.any { it.terrain == Terrain.PLAIN && it.x in 0.48f..0.62f && it.y in 0.36f..0.50f })
         assertTrue(grid.cells.any { it.terrain == Terrain.FOREST && it.y > 0.70f })
@@ -136,6 +131,57 @@ class MapDataTest {
         assertEquals("you", at.getValue("xiangping").region)
         assertEquals("青州", Names.regionOf("qing"))
         assertEquals("司隶", Names.regionOf("sili"))
+    }
+
+    @Test
+    fun cityLinksStayAndRoadsWearIntoTheGround() {
+        val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
+        val at = sites.associateBy { it.id }
+        TerrainField.bindSites(sites)
+        val xuchang = at.getValue("xuchang")
+        val guandu = at.getValue("guandu")
+        assertTrue(xuchang.links.contains("guandu"))
+        assertTrue(guandu.links.contains("xuchang"))
+        val midX = (xuchang.x + guandu.x) / 2f
+        val midY = (xuchang.y + guandu.y) / 2f
+        assertTrue(TerrainField.roadDistance(midX, midY) < TerrainField.ROAD_HALF)
+        assertEquals(Terrain.ROAD, TerrainField.terrainAt(midX, midY))
+        var farX = midX
+        var farY = midY
+        var foundFar = false
+        for (step in 1..12) {
+            val x = midX + step * 0.012f
+            val y = midY
+            if (TerrainField.groundAt(x, y) == Terrain.PLAIN &&
+                TerrainField.roadDistance(x, y) > TerrainField.ROAD_FADE
+            ) {
+                farX = x
+                farY = y
+                foundFar = true
+                break
+            }
+        }
+        assertTrue("许昌到官渡旁边应有不靠路的平原", foundFar)
+
+        val pixels = InkBake.raster(InkStyle.WASH, sites)
+        val road = sample(pixels, midX, midY)
+        val plain = sample(pixels, farX, farY)
+        val roadLuma = luma(road)
+        val plainLuma = luma(plain)
+        assertTrue("路上应比旁边地面更深 $roadLuma $plainLuma", roadLuma < plainLuma)
+    }
+
+    private fun sample(pixels: IntArray, u: Float, v: Float): Int {
+        val x = (u * (InkBake.SIZE - 1)).toInt().coerceIn(0, InkBake.SIZE - 1)
+        val y = (v * (InkBake.SIZE - 1)).toInt().coerceIn(0, InkBake.SIZE - 1)
+        return pixels[y * InkBake.SIZE + x]
+    }
+
+    private fun luma(rgb: Int): Int {
+        val r = (rgb shr 16) and 255
+        val g = (rgb shr 8) and 255
+        val b = rgb and 255
+        return r * 3 + g * 6 + b
     }
 
     @Test
