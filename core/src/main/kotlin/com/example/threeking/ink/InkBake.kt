@@ -59,6 +59,7 @@ object InkBake {
         TerrainField.bindSites(sites)
         val surface = Surface(SIZE, SIZE)
         surface.fillTerrain()
+        surface.paintBorders()
         surface.paintShores()
         surface.paintCoast()
         return surface
@@ -66,6 +67,7 @@ object InkBake {
 
     private class Surface(val w: Int, val h: Int) {
         val px = IntArray(w * h)
+        val kind = ByteArray(w * h)
         val playableMask = BooleanArray(w * h)
         val neighborMask = BooleanArray(w * h)
 
@@ -79,11 +81,54 @@ object InkBake {
                     playableMask[i] = Geo.landAt(u, v)
                     neighborMask[i] = !playableMask[i] && Geo.neighborAt(u, v)
                     px[i] = colorAt(u, v, x, y)
+                    kind[i] = kindAt(u, v, i)
+                }
+            }
+        }
+
+        /** 陆地交界在 3 个像素内把两边颜色掺在一起。路心不参与，免得路上被抹平。 */
+        fun paintBorders() {
+            val src = px.copyOf()
+            val radius = 3
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    val i = y * w + x
+                    if (kind[i] == KIND_ROAD) continue
+                    var mixed = false
+                    var r = 0
+                    var g = 0
+                    var b = 0
+                    var n = 0
+                    val y0 = (y - radius).coerceAtLeast(0)
+                    val y1 = (y + radius).coerceAtMost(h - 1)
+                    val x0 = (x - radius).coerceAtLeast(0)
+                    val x1 = (x + radius).coerceAtMost(w - 1)
+                    for (ny in y0..y1) {
+                        val nrow = ny * w
+                        for (nx in x0..x1) {
+                            val ni = nrow + nx
+                            if (kind[ni] != kind[i]) mixed = true
+                            val p = src[ni]
+                            r += (p shr 16) and 255
+                            g += (p shr 8) and 255
+                            b += p and 255
+                            n++
+                        }
+                    }
+                    if (!mixed || n == 0) continue
+                    val t = 0.42f
+                    val dst = src[i]
+                    px[i] = pack(
+                        (((dst shr 16) and 255) * (1f - t) + (r / n) * t).toInt(),
+                        (((dst shr 8) and 255) * (1f - t) + (g / n) * t).toInt(),
+                        ((dst and 255) * (1f - t) + (b / n) * t).toInt(),
+                    )
                 }
             }
         }
 
         fun paintShores() {
+            val bankW = 0.010f
             for (y in 1 until h - 1) {
                 val v = yToV(y)
                 for (x in 1 until w - 1) {
@@ -92,30 +137,52 @@ object InkBake {
                     val river = riverDistance(u, v)
                     val lake = lakeEdge(u, v)
                     val bank = min(river - riverWidth(u, v), lake)
-                    if (bank in 0f..0.0075f) {
-                        val t = 1f - bank / 0.0075f
-                        blend(x, y, 186, 168, 112, 0.28f + t * 0.42f)
+                    if (bank in 0f..bankW) {
+                        val t = 1f - bank / bankW
+                        blend(x, y, 186, 168, 112, 0.18f + t * 0.36f)
                     }
                 }
             }
         }
 
         fun paintCoast() {
-            val foam = Rgb(214, 226, 214)
-            val ink = Rgb(28, 68, 92)
+            val beach = Rgb(214, 206, 168)
+            val deep = Rgb(22, 58, 86)
             val foreign = Rgb(78, 76, 70)
-            for (y in 1 until h - 1) {
-                for (x in 1 until w - 1) {
+            val radius = 4
+            for (y in 0 until h) {
+                for (x in 0 until w) {
                     val i = y * w + x
                     val playable = playableMask[i]
                     val neighbor = neighborMask[i]
-                    if (!playable && !neighbor) continue
-                    if (shoreMask(x + 1, y) && shoreMask(x - 1, y) && shoreMask(x, y + 1) && shoreMask(x, y - 1)) continue
-                    if (playable) {
-                        blend(x, y, foam.r, foam.g, foam.b, 0.28f)
-                        blend(x, y, ink.r, ink.g, ink.b, 0.72f)
-                    } else {
-                        blend(x, y, foreign.r, foreign.g, foreign.b, 0.70f)
+                    if (!playable && !neighbor && kind[i] != KIND_SEA) continue
+                    var sea = 0
+                    var land = 0
+                    var gray = 0
+                    val y0 = (y - radius).coerceAtLeast(0)
+                    val y1 = (y + radius).coerceAtMost(h - 1)
+                    val x0 = (x - radius).coerceAtLeast(0)
+                    val x1 = (x + radius).coerceAtMost(w - 1)
+                    for (ny in y0..y1) {
+                        val nrow = ny * w
+                        for (nx in x0..x1) {
+                            val ni = nrow + nx
+                            when {
+                                playableMask[ni] -> land++
+                                neighborMask[ni] -> gray++
+                                else -> sea++
+                            }
+                        }
+                    }
+                    val total = (sea + land + gray).coerceAtLeast(1)
+                    if (playable && sea > 0) {
+                        val t = (sea.toFloat() / total).coerceIn(0f, 1f)
+                        blend(x, y, beach.r, beach.g, beach.b, 0.18f + t * 0.42f)
+                    } else if (kind[i] == KIND_SEA && land + gray > 0) {
+                        val t = ((land + gray).toFloat() / total).coerceIn(0f, 1f)
+                        blend(x, y, deep.r, deep.g, deep.b, 0.16f + t * 0.38f)
+                    } else if (neighbor && (sea > 0 || land > 0)) {
+                        blend(x, y, foreign.r, foreign.g, foreign.b, 0.22f)
                     }
                 }
             }
@@ -149,6 +216,30 @@ object InkBake {
                 Terrain.PLANK -> pack(mix(124, 146, n), mix(94, 114, n), mix(62, 78, fine))
             }
             return wearRoad(ground, painted, u, v, n, fine)
+        }
+
+        private fun kindAt(u: Float, v: Float, i: Int): Byte {
+            if (neighborMask[i]) return KIND_GRAY
+            if (!playableMask[i]) return KIND_SEA
+            val terrain = TerrainField.groundAt(u, v)
+            val painted = if (terrain == Terrain.MOUNTAIN || terrain == Terrain.HILL) {
+                TerrainField.coverAt(u, v)
+            } else {
+                terrain
+            }
+            if (painted == Terrain.PLAIN || painted == Terrain.GRASS ||
+                painted == Terrain.FOREST || painted == Terrain.HILL
+            ) {
+                if (TerrainField.roadDistance(u, v) < TerrainField.ROAD_HALF) return KIND_ROAD
+            }
+            return when (painted) {
+                Terrain.SEA -> KIND_SEA
+                Terrain.WATER, Terrain.FORD -> KIND_WATER
+                Terrain.FOREST -> KIND_FOREST
+                Terrain.GRASS -> KIND_GRASS
+                Terrain.PLANK -> KIND_PLANK
+                else -> KIND_PLAIN
+            }
         }
 
         /** 土路顺着当地地面轻轻磨损，路边淡掉，不另画一条色带。 */
@@ -318,4 +409,13 @@ object InkBake {
     }
 
     private data class Rgb(val r: Int, val g: Int, val b: Int)
+
+    private const val KIND_SEA: Byte = 0
+    private const val KIND_WATER: Byte = 1
+    private const val KIND_GRAY: Byte = 2
+    private const val KIND_FOREST: Byte = 3
+    private const val KIND_GRASS: Byte = 4
+    private const val KIND_PLAIN: Byte = 5
+    private const val KIND_PLANK: Byte = 6
+    private const val KIND_ROAD: Byte = 7
 }

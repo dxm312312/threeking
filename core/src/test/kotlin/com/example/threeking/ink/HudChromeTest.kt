@@ -56,11 +56,8 @@ class HudChromeTest {
         assertTrue(turn.x < end.x)
         val hint = scene.hint!!.text
         assertEquals(Hud.playHint(), hint)
-        assertTrue(hint.contains("先点内政、人才或军事"))
-        assertTrue(hint.contains("点部队，再点格子移动"))
-        assertTrue(hint.contains("城内兵被清光才占城"))
-        assertTrue(hint.contains("点结束回合进入下一旬"))
-        assertFalse(hint.contains("点，点格子"))
+        assertEquals("点城或部队，再点命令。", hint)
+        assertFalse(hint.contains("先点内政、人才或军事"))
         assertEquals("襄阳", scene.cityTitle!!.text)
         assertNoOverlap(scene.buttons)
         assertOnScreen(scene, 1600f, 900f)
@@ -122,9 +119,9 @@ class HudChromeTest {
         assertTrue(city.lines.any { it.text.startsWith("守将") && it.text.contains("兵力") })
         assertTrue(city.lines.none { it.text.contains("统率") || it.text.contains("士气") })
         assertTrue(city.buttons.none { it.id == "menu-battle" || it.id == "name" || it.id == "charge" || it.id == "sway" })
-        val bar = bottomBar(city)
-        assertTrue(city.lines.all { it.y > bar.h })
-        assertTrue(city.cityTitle!!.y > bar.h)
+        val log = city.logSlot!!
+        assertTrue(city.lines.all { it.y > log.y + log.h })
+        assertTrue(city.cityTitle!!.y > log.y + log.h)
         for (line in city.lines + listOf(city.cityTitle!!)) {
             for (button in city.buttons) {
                 val beside = line.x + line.wrapWidth <= button.x + 0.5f || button.x + button.w <= line.x + 0.5f
@@ -150,7 +147,7 @@ class HudChromeTest {
         assertEquals("邺", enemy.cityTitle!!.text)
         assertTrue(enemy.buttons.none { it.id == "menu-civil" || it.id == "menu-battle" || it.id == "name" || it.id == "march" })
         assertTrue(enemy.buttons.filter { bottomBar(enemy).contains(it) }.isEmpty())
-        assertTrue(enemy.buttons.first { it.id == "turn" }.y > bottomBar(enemy).h)
+        assertTrue(enemy.buttons.first { it.id == "turn" }.y > enemy.logSlot!!.y + enemy.logSlot!!.h)
         assertNoOverlap(open.buttons)
         assertOnScreen(open, 1600f, 900f)
     }
@@ -291,10 +288,12 @@ class HudChromeTest {
         assertTrue(scene.lines.all { it.x + it.wrapWidth <= parent.x + 0.5f })
         assertTrue(scene.cityTitle!!.x < parent.x)
         val log = scene.logSlot!!
-        assertTrue(log.x <= 0.5f && log.y <= 0.5f)
+        assertTrue(log.x <= 0.5f && log.y > 0.5f)
+        assertTrue(log.h in 140f..180f)
         assertTrue(log.w < 1600f * 0.5f)
-        assertTrue(scene.hint!!.y <= log.y + log.h + 0.5f)
+        assertTrue(scene.hint!!.y <= log.y + 0.5f)
         assertTrue(scene.hint!!.x < log.w)
+        assertTrue(scene.lines.all { it.x + it.wrapWidth <= 16f + 320f + 0.5f })
         assertNoOverlap(scene.buttons)
         assertOnScreen(scene, 1600f, 900f)
         val ready = Hud.scene(
@@ -392,7 +391,7 @@ class HudChromeTest {
         }
     }
 
-    private fun bottomBar(scene: HudScene) = scene.panels.first { it.y == 0f && it.x == 0f }
+    private fun bottomBar(scene: HudScene) = scene.logSlot ?: scene.panels.first { it.y == 0f && it.x == 0f }
 
     private fun assertOnScreen(scene: HudScene, width: Float, height: Float) {
         for (button in scene.buttons) {

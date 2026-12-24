@@ -6,8 +6,8 @@ import org.junit.Test
 import java.io.File
 
 class SitePickTest {
-    private val cityAspect = 465f / 768f
-    private val passAspect = 534f / 768f
+    private val cityAspect = MapMarks.CITY_ASPECT
+    private val passAspect = MapMarks.PASS_ASPECT
 
     @Test
     fun citySpriteClicksHitTheCityEvenOffTheFootprint() {

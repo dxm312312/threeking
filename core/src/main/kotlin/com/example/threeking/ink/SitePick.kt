@@ -14,7 +14,7 @@ object SitePick {
                 val width = gridSize * 1.36f
                 width to width * passAspect
             }
-            SiteKind.PORT -> gridSize * 1.15f to gridSize * 1.15f
+            SiteKind.PORT -> gridSize * 1.15f to gridSize * 0.92f
         }
     }
 

@@ -142,8 +142,7 @@ object Hud {
         "reset" to "复位",
     )
 
-    fun playHint() =
-        "点中自己的城后，先点内政、人才或军事，再点里面的命令。点自己的部队后，先点战斗，再点里面的命令。点部队，再点格子移动。点敌军是交战。城内兵被清光才占城。点结束回合进入下一旬。"
+    fun playHint() = "点城或部队，再点命令。"
 
     fun awaitHint() = "选一方势力。选完会对准主公所在的城。"
 
@@ -292,16 +291,12 @@ object Hud {
         val who = forceName.ifBlank { "你" }
         val turn = HudText(turnLine(season, who), margin, screenH - 128f * scale, screenW * 0.42f)
         val logW = (screenW * 0.42f).coerceAtMost(640f * scale)
-        val crowded = info.size >= 6 || names.size > 4
-        val logH = if (crowded) {
-            (168f * scale).coerceAtMost(screenH * 0.22f)
-        } else {
-            (280f * scale).coerceAtMost(screenH * 0.4f)
-        }
-        val logSlot = HudRect(0f, 0f, logW, logH)
-        val hint = HudText(playHint(), margin, logH - 12f * scale, logW - margin * 2)
+        val hintH = 36f * scale
+        val logH = (160f * scale).coerceIn(140f * scale, 180f * scale)
+        val logSlot = HudRect(0f, hintH, logW, logH)
+        val hint = HudText(playHint(), margin, hintH - 12f * scale, screenW - margin * 2)
         val bar = logSlot
-        val panels = arrayListOf(bar)
+        val panels = arrayListOf(HudRect(0f, 0f, screenW, hintH), bar)
         val city = if (warCommands == null) cityGroups else cityGroups.map { group ->
             if (group.id == "menu-war") group.copy(commands = warCommands) else group
         }
@@ -333,7 +328,7 @@ object Hud {
         }
         val limit = column?.panel?.x ?: (screenW - margin)
         val facts = if (heading != null && (info.isNotEmpty() || groups.isEmpty())) {
-            infoBlock(scale, margin, gap, bar.h, limit, screenH - 152f * scale, heading, info, names, confirm, confirmEnabled)
+            infoBlock(scale, margin, gap, bar.y + bar.h, limit, screenH - 152f * scale, heading, info, names, confirm, confirmEnabled)
         } else {
             null
         }
@@ -412,7 +407,7 @@ object Hud {
         confirmEnabled: Boolean,
     ): InfoBlock {
         val room = (leftLimit - gap - margin).coerceAtLeast(180f * scale)
-        val width = (500f * scale).coerceAtMost(room)
+        val width = (300f * scale).coerceIn(280f * scale, 320f * scale).coerceAtMost(room)
         val inner = width - 28f * scale
         val per = (inner / (22f * scale)).toInt().coerceAtLeast(6)
         fun rows(text: String) = ((text.length + per - 1) / per).coerceAtLeast(1)
@@ -420,7 +415,7 @@ object Hud {
         var count = rows(heading)
         for (line in info) count += rows(line)
         val cols = when {
-            names.size > 8 -> 3
+            names.size > 8 -> 4
             names.size > 4 -> 2
             else -> 1
         }
@@ -443,8 +438,8 @@ object Hud {
             pad = if (namesH + confirmH > 0f) 12f * scale else 8f * scale
         }
         if (textH + namesH + confirmH + pad > avail) {
-            val roomForText = (avail - namesH - confirmH - pad - 20f * scale).coerceAtLeast(count * 26f * scale)
-            lineH = (roomForText / count).coerceIn(26f * scale, lineH)
+            val roomForText = (avail - namesH - confirmH - pad - 20f * scale).coerceAtLeast(count * 18f * scale)
+            lineH = (roomForText / count).coerceIn(18f * scale, lineH)
             textH = count * lineH + 20f * scale
         }
         val height = (textH + namesH + confirmH + pad).coerceAtMost(avail)
