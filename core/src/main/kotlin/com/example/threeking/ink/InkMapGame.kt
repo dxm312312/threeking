@@ -36,6 +36,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private lateinit var byId: Map<String, Site>
     private var grid: HexGrid? = null
     private var localMap: LocalBattleMap? = null
+    private var localAttack = false
+    private var localMove = false
     private var keepCamX = 0.5f
     private var keepCamY = 0.5f
     private var keepCamZoom = 1f
@@ -1991,7 +1993,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (screenX.toFloat() in panel.x..panel.x + panel.w && yUp.toFloat() in panel.y..panel.y + panel.h) return
         }
         if (holdingInput()) return
-        if (localMap != null) return
+        if (localMap != null) {
+            tapLocal(screenX, screenY)
+            return
+        }
         finishFx()
         if (playBattle) {
             val token = bandAt(screenX, screenY)
@@ -2162,6 +2167,22 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             CityRealm.BUTTON -> showRealm = !showRealm
             LocalBattleMap.OPEN -> selectedSite?.let { openLocal(it) }
             LocalBattleMap.LEAVE -> leaveLocal()
+            LocalFight.MOVE -> {
+                localMove = true
+                localAttack = false
+                campaign = campaign?.note("再点要去的格子。")
+            }
+            LocalFight.ATTACK -> {
+                localAttack = true
+                localMove = false
+                campaign = campaign?.note("再点部队或城墙。")
+            }
+            LocalFight.END -> {
+                val state = campaign
+                if (state != null) campaign = LocalFight.endTurn(state)
+                localAttack = false
+                localMove = false
+            }
             "reset" -> {
                 val site = pendingForce?.let { Opening.seat(it) }?.let { byId[it.siteId] }
                 if (site != null) lookAt(site)
@@ -2448,7 +2469,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             briefing = briefing,
             localOpen = localMap != null,
             canOpenLocal = localMap == null && selectedSite != null,
-            localTitle = localMap?.site?.name,
+            localTitle = localMap?.let { map -> campaign?.let { LocalFight.titleOf(map, it) } ?: map.site.name },
+            localFight = localMap != null && campaign?.let { LocalFight.fighting(it) } == true,
         )
     }
 
@@ -2456,7 +2478,17 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         keepCamX = camera.position.x
         keepCamY = camera.position.y
         keepCamZoom = camera.zoom
-        localMap = LocalBattleMap.generate(site, sites)
+        val walls = campaign?.stocks?.get(site.id)?.walls
+        localMap = LocalBattleMap.generate(site, sites, walls)
+        val state = campaign
+        val map = localMap
+        if (state != null && map != null) {
+            campaign = LocalFight.begin(state, map, sites)
+            localMap = map.withWalls(campaign?.stocks?.get(site.id)?.walls ?: map.wallHp)
+        }
+        localAttack = false
+        localMove = false
+        selectedBandId = campaign?.bands?.firstOrNull { it.forceId == campaign?.humanId && it.localQ != null && !it.inside }?.id
         camera.position.set(0.5f, 0.5f, 0f)
         camera.zoom = 1f
         camera.update()
@@ -2464,7 +2496,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun leaveLocal() {
+        val siteId = localMap?.site?.id
+        val state = campaign
+        if (siteId != null && state != null && LocalFight.fighting(state)) {
+            campaign = LocalFight.leave(state, siteId)
+        }
         localMap = null
+        localAttack = false
+        localMove = false
+        selectedBandId = null
         camera.position.set(keepCamX, keepCamY, 0f)
         camera.zoom = keepCamZoom
         clampCamera()
@@ -2474,30 +2514,77 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun drawLocal(map: LocalBattleMap) {
         val cell = 1f / LocalBattleMap.SIZE
+        val live = map.withWalls(campaign?.stocks?.get(map.site.id)?.walls ?: map.wallHp)
         shapes.projectionMatrix = camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        for (spot in map.cells) {
+        for (spot in live.cells) {
             val (x, y) = LocalBattleMap.worldOf(spot.q, spot.r)
-            val rgb = when (spot.mark) {
-                LocalMark.WALL -> LocalMapPaint.wallRgb()
-                LocalMark.CITY, LocalMark.GATE -> LocalMapPaint.cityRgb()
-                LocalMark.DOCK -> LocalMapPaint.dockRgb()
-                LocalMark.GROUND -> LocalMapPaint.terrainRgb(spot.terrain)
+            val broken = spot.mark == LocalMark.WALL && (spot.wallSide?.let { live.wallHp.getOrNull(it) } ?: 0) <= 0
+            val rgb = when {
+                broken -> LocalMapPaint.terrainRgb(Terrain.PLAIN)
+                spot.mark == LocalMark.WALL -> LocalMapPaint.wallRgb()
+                spot.mark == LocalMark.CITY || spot.mark == LocalMark.GATE -> LocalMapPaint.cityRgb()
+                spot.mark == LocalMark.DOCK -> LocalMapPaint.dockRgb()
+                else -> LocalMapPaint.terrainRgb(spot.terrain)
             }
             shapes.color = Color(rgb.first, rgb.second, rgb.third, 1f)
             fillSquare(x, worldY(y), cell * 0.50f)
+        }
+        val state = campaign
+        if (state != null) {
+            for (band in state.bands) {
+                val q = band.localQ ?: continue
+                val r = band.localR ?: continue
+                if (band.soldiers <= 0 && !band.supply) continue
+                val (x, y) = LocalBattleMap.worldOf(q, r)
+                shapes.color = forceColor(band.forceId)
+                fillSquare(x, worldY(y), cell * 0.28f)
+            }
         }
         shapes.end()
         shapes.begin(ShapeRenderer.ShapeType.Line)
         Gdx.gl.glLineWidth(1f)
         shapes.color = Color(0.25f, 0.28f, 0.32f, 0.55f)
-        for (spot in map.cells) {
+        for (spot in live.cells) {
             val (x, y) = LocalBattleMap.worldOf(spot.q, spot.r)
             square(x, worldY(y), cell * 0.48f)
         }
         shapes.end()
+    }
+
+    private fun tapLocal(screenX: Int, screenY: Int) {
+        val map = localMap ?: return
+        val state = campaign ?: return
+        cursor.set(screenX.toFloat(), screenY.toFloat(), 0f)
+        camera.unproject(cursor)
+        val cell = map.pick(cursor.x, 1f - cursor.y) ?: return
+        val occupant = state.bands.find { it.localQ == cell.q && it.localR == cell.r && it.soldiers > 0 }
+        val selected = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId && it.localQ != null }
+        if (occupant != null && occupant.forceId == state.humanId && !localAttack) {
+            selectedBandId = occupant.id
+            return
+        }
+        if (selected == null) {
+            if (occupant != null) selectedBandId = occupant.id
+            return
+        }
+        if (localAttack || (occupant != null && Diplomacy.wars(state, selected.forceId, occupant.forceId)) || cell.mark == LocalMark.WALL) {
+            val named = occupant?.leaderId ?: occupant?.deputyIds?.firstOrNull() ?: ""
+            val live = map.withWalls(state.stocks[map.site.id]?.walls ?: map.wallHp)
+            campaign = LocalFight.strike(state, live, selected.id, cell.q, cell.r, named)
+            localAttack = false
+            localMap = live.withWalls(campaign?.stocks?.get(map.site.id)?.walls ?: live.wallHp)
+            if (campaign?.let { LocalFight.fighting(it) } != true) leaveLocal()
+            return
+        }
+        val live = map.withWalls(state.stocks[map.site.id]?.walls ?: map.wallHp)
+        campaign = LocalFight.move(state, live, selected.id, cell.q, cell.r)
+        localMove = false
+        if (campaign?.holds?.get(map.site.id)?.forceId == state.humanId && campaign?.let { LocalFight.fighting(it) } != true) {
+            leaveLocal()
+        }
     }
 
     private fun pactFacts(state: FieldState): List<String> {

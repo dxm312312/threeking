@@ -139,6 +139,9 @@ data class Band(
     val marchLeft: Int = 0,
     /** 全国图行军：全程几旬。 */
     val marchTotal: Int = 0,
+    /** 小地图格子。开战时才有。 */
+    val localQ: Int? = null,
+    val localR: Int? = null,
 ) {
     fun members(): List<String> = listOfNotNull(leaderId) + deputyIds
 
@@ -333,7 +336,7 @@ object FieldRules {
     }
 
     private fun walk(state: FieldState, band: Band, atlas: Atlas): Pair<Map<Hex, Int>, Map<Hex, Hex>> {
-        if (band.moved || band.acted || band.inside) return emptyMap<Hex, Int>() to emptyMap()
+        if (band.moved || band.acted || (band.inside && band.localQ == null)) return emptyMap<Hex, Int>() to emptyMap()
         val budget = moveBudget(band)
         if (budget <= 0) return emptyMap<Hex, Int>() to emptyMap()
         val start = Hex(band.q, band.r)

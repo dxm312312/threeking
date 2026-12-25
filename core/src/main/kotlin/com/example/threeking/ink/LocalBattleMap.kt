@@ -36,6 +36,23 @@ class LocalBattleMap(
 
     fun wallSides(): Set<Int> = wallCells().mapNotNull { it.wallSide }.toSet()
 
+    fun withWalls(hp: List<Int>): LocalBattleMap = LocalBattleMap(site, cells, hp, wallMax)
+
+    fun pick(dataX: Float, dataY: Float): LocalCell? {
+        val q = (dataX * SIZE).toInt()
+        val r = (dataY * SIZE).toInt()
+        return at(q, r)
+    }
+
+    fun neighbors(q: Int, r: Int): List<Hex> {
+        val dirs = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+        return dirs.mapNotNull { (dq, dr) ->
+            val nq = q + dq
+            val nr = r + dr
+            if (at(nq, nr) == null) null else Hex(nq, nr)
+        }
+    }
+
     fun citySpan(): Int {
         val city = cityCells()
         if (city.isEmpty()) return 0
@@ -52,7 +69,7 @@ class LocalBattleMap(
         const val LEAVE = "leave-local"
         const val LEAVE_LABEL = "撤回全国图"
 
-        fun generate(site: Site, sites: List<Site>): LocalBattleMap {
+        fun generate(site: Site, sites: List<Site>, wallsHp: List<Int>? = null): LocalBattleMap {
             TerrainField.bindSites(sites)
             val passEdge = if (site.kind == SiteKind.PASS) passEdgeOf(site, sites) else null
             val city = cityKeys(site, passEdge)
@@ -75,7 +92,8 @@ class LocalBattleMap(
             }
             val max = CityWorks.wallMax(site.kind, site.tier)
             val count = CityWorks.wallCount(site.kind)
-            return LocalBattleMap(site, cells, List(count) { max }, max)
+            val hp = if (wallsHp != null && wallsHp.size == count) wallsHp else List(count) { max }
+            return LocalBattleMap(site, cells, hp, max)
         }
 
         fun worldOf(q: Int, r: Int): Pair<Float, Float> {

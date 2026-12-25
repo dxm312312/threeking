@@ -212,6 +212,10 @@ object Hud {
 
     fun localHint() = "这张小地图只看城、墙和地形。点撤回全国图回去。"
 
+    fun localFightHint() = "点自己的部队，再点移动或攻击。点攻击后再点部队或城墙。"
+
+    fun localTurnLabel() = "结束本场"
+
     fun turnLine(season: Int, forceName: String) = "第${season}旬，${forceName}的回合"
 
     fun cityTitle(cityName: String) = cityName
@@ -300,7 +304,12 @@ object Hud {
         append(bakeFailedHint())
         append(browseHint())
         append(localHint())
+        append(localFightHint())
+        append(localTurnLabel())
+        append("移动")
+        append("攻击")
         append(LocalBattleMap.LEAVE_LABEL)
+        append(LocalFight.NEED_WALL)
         append("结束回合")
         append(turnLine(12, "你"))
         for (name in Names.force.values) append(turnLine(1, name))
@@ -356,6 +365,7 @@ object Hud {
         localOpen: Boolean = false,
         canOpenLocal: Boolean = false,
         localTitle: String? = null,
+        localFight: Boolean = false,
     ): HudScene {
         if (awaitingMap || bakeFailed) return bakeWait(screenW, screenH, bakeFailed)
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
@@ -367,15 +377,25 @@ object Hud {
         val buttons = ArrayList<HudButton>()
         val panels = ArrayList<HudRect>()
         if (localOpen) {
+            val commands = if (localFight) {
+                listOf(
+                    LocalFight.MOVE to "移动",
+                    LocalFight.ATTACK to "攻击",
+                    LocalFight.END to localTurnLabel(),
+                    LocalBattleMap.LEAVE to LocalBattleMap.LEAVE_LABEL,
+                )
+            } else {
+                listOf(LocalBattleMap.LEAVE to LocalBattleMap.LEAVE_LABEL)
+            }
             buttons += styleRow(
                 screenW, screenH, scale, margin, gap, panels,
-                commands = listOf(LocalBattleMap.LEAVE to LocalBattleMap.LEAVE_LABEL),
+                commands = commands,
             )
             val hintH = 44f * scale
-            val hint = HudText(localHint(), margin, hintH - 12f * scale, screenW - margin * 2)
+            val hint = HudText(if (localFight) localFightHint() else localHint(), margin, hintH - 12f * scale, screenW - margin * 2)
             panels += HudRect(0f, 0f, screenW, hintH)
             val title = localTitle?.let { HudText(it, margin, screenH - 128f * scale, screenW * 0.42f) }
-            return HudScene(buttons, panels, hint, null, title, null, scale, false)
+            return HudScene(buttons, panels, hint, null, title, null, scale, localFight)
         }
         val style = if (canOpenLocal) styleCommands + (LocalBattleMap.OPEN to MiniMap.LABEL) else styleCommands
         buttons += styleRow(screenW, screenH, scale, margin, gap, panels, endTurn = inPlay, commands = style)

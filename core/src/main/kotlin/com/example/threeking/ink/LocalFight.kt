@@ -1,0 +1,330 @@
+package com.example.threeking.ink
+
+/**
+ * 小地图上的移动和普通攻击。
+ * 格子规则沿用现在的移动力、地形花费和射程。打部队、拆墙、占城分开做。
+ */
+object LocalFight {
+    const val MOVE = "local-move"
+    const val ATTACK = "local-attack"
+    const val END = "local-turn"
+    const val NEED_WALL = "先拆墙。"
+    const val TITLE_SIEGE = "攻城"
+
+    fun fighting(state: FieldState): Boolean = state.bands.any { it.localQ != null }
+
+    fun atlas(map: LocalBattleMap, state: FieldState): LocalAtlas =
+        LocalAtlas(map.withWalls(state.stocks[map.site.id]?.walls ?: map.wallHp))
+
+    fun flat(cells: Map<Hex, Terrain>): Atlas = FlatLocalAtlas(cells)
+
+    fun stage(state: FieldState): FieldState = state.copy(
+        bands = state.bands.filter { it.localQ != null && it.localR != null }.map { band ->
+            band.copy(q = band.localQ!!, r = band.localR!!, inside = false)
+        },
+    )
+
+    fun begin(state: FieldState, map: LocalBattleMap, sites: List<Site>): FieldState {
+        val siteId = map.site.id
+        val walls = state.stocks[siteId]?.walls ?: map.wallHp
+        val live = map.withWalls(walls)
+        var current = state
+        val garrison = current.bands.filter { it.inside && it.siteId == siteId && it.soldiers > 0 }
+        for (band in garrison) {
+            current = putLocal(current, band.id, LocalBattleMap.CENTER, LocalBattleMap.CENTER)
+        }
+        val attackers = current.bands.filter {
+            !it.inside && !it.supply && it.siteId == siteId && it.soldiers > 0 && it.localQ == null &&
+                RoadMarch.opensLocal(current, it.forceId, siteId)
+        }
+        for (band in attackers) {
+            val from = band.marchFrom?.let { id -> sites.firstOrNull { it.id == id } }
+            val spot = entryCell(live, from, map.site, current)
+            current = putLocal(current, band.id, spot.q, spot.r)
+        }
+        if (attackers.isEmpty()) {
+            return current.copy(bands = current.bands.map { it.copy(localQ = null, localR = null) })
+        }
+        return current.say("${map.site.name}$TITLE_SIEGE。")
+    }
+
+    fun place(state: FieldState, bandId: String, q: Int, r: Int): FieldState = putLocal(state, bandId, q, r)
+
+    fun breachAll(state: FieldState, siteId: String): FieldState {
+        val stock = state.stocks[siteId] ?: return state
+        if (stock.walls.isEmpty()) return state
+        return state.copy(stocks = state.stocks + (siteId to stock.copy(walls = stock.walls.map { 0 })))
+    }
+
+    fun move(state: FieldState, map: LocalBattleMap, bandId: String, q: Int, r: Int, byAi: Boolean = false): FieldState {
+        val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
+        if (band.localQ == null || band.localR == null) return state.say("这支部队不在小地图上。")
+        val staged = stage(state)
+        val atlas = atlas(map, state)
+        val walked = FieldRules.move(staged, bandId, q, r, atlas, byAi)
+        if (walked.bands.find { it.id == bandId }?.q != q || walked.bands.find { it.id == bandId }?.r != r) {
+            return state.copy(log = walked.log, rng = walked.rng)
+        }
+        var current = merge(state, walked)
+        current = current.copy(
+            bands = current.bands.map { item ->
+                if (item.id == bandId) item.copy(localQ = q, localR = r, moved = true, q = band.q, r = band.r, inside = band.inside) else item
+            },
+        )
+        return occupyIfReady(current, map, bandId)
+    }
+
+    fun strike(
+        state: FieldState,
+        map: LocalBattleMap,
+        bandId: String,
+        q: Int,
+        r: Int,
+        officerId: String,
+        tactic: Tactic = Tactic.NORMAL,
+        byAi: Boolean = false,
+    ): FieldState {
+        val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
+        if (band.localQ == null || band.localR == null) return state.say("这支部队不在小地图上。")
+        val cell = map.at(q, r) ?: return state.say("打不到这一格。")
+        val range = FieldRules.reachOf(band.kind)
+        if (FieldRules.hexDist(band.localQ, band.localR, q, r) > range) return state.say("打不到这一格。")
+        val walls = state.stocks[map.site.id]?.walls ?: map.wallHp
+        if (cell.mark == LocalMark.WALL) {
+            val side = cell.wallSide ?: 0
+            if (side in walls.indices && walls[side] > 0) return chipWall(state, map, band, side)
+        }
+        val foe = state.bands.find { other ->
+            other.localQ == q && other.localR == r && other.soldiers > 0 &&
+                Diplomacy.wars(state, band.forceId, other.forceId)
+        }
+        if (foe != null) {
+            if (!cityOpen(map, state, q, r) && cityCell(cell)) return state.say(NEED_WALL)
+            return strikeTroop(state, map, band, foe, officerId, tactic, byAi)
+        }
+        if (cell.mark == LocalMark.WALL) return chipWall(state, map, band, cell.wallSide ?: 0)
+        return state.say("这一格没有敌军。")
+    }
+
+    fun endTurn(state: FieldState): FieldState = state.copy(
+        bands = state.bands.map { band ->
+            if (band.localQ == null) band else band.copy(moved = false, acted = false)
+        },
+    )
+
+    fun leave(state: FieldState, siteId: String): FieldState {
+        val cleared = state.copy(
+            bands = state.bands.map { band ->
+                if (band.localQ == null) band
+                else band.copy(localQ = null, localR = null, siteId = band.siteId ?: siteId, moved = false, acted = false)
+            },
+        )
+        return cleared.say("撤回全国图。")
+    }
+
+    fun titleOf(map: LocalBattleMap, state: FieldState): String {
+        return if (fighting(state)) "${map.site.name}$TITLE_SIEGE" else map.site.name
+    }
+
+    private fun strikeTroop(
+        state: FieldState,
+        map: LocalBattleMap,
+        band: Band,
+        foe: Band,
+        officerId: String,
+        tactic: Tactic,
+        byAi: Boolean,
+    ): FieldState {
+        val staged = stage(state)
+        val atlas = TroopAtlas(atlas(map, state))
+        val named = officerId.ifBlank { foe.leaderId ?: foe.deputyIds.firstOrNull() ?: "" }
+        val fought = FieldRules.strike(staged, band.id, foe.localQ!!, foe.localR!!, named, atlas, tactic, byAi)
+        var current = merge(state, fought)
+        current = current.copy(
+            bands = current.bands.map { item ->
+                val now = fought.bands.find { it.id == item.id }
+                when {
+                    now == null && item.localQ != null -> item
+                    now == null -> item
+                    item.localQ == null -> item
+                    else -> item.copy(
+                        soldiers = now.soldiers,
+                        morale = now.morale,
+                        acted = now.acted,
+                        moved = now.moved,
+                        localQ = now.q,
+                        localR = now.r,
+                        q = item.q,
+                        r = item.r,
+                        inside = item.inside,
+                        leaderId = now.leaderId,
+                        deputyIds = now.deputyIds,
+                    )
+                }
+            }.filter { item ->
+                fought.bands.any { it.id == item.id } || item.localQ == null
+            },
+        )
+        current = current.copy(fighters = fought.fighters, rng = fought.rng, log = fought.log, holds = fought.holds)
+        return current
+    }
+
+    private fun chipWall(state: FieldState, map: LocalBattleMap, band: Band, side: Int): FieldState {
+        if (band.acted) return state.say("这支部队本回合已经交过手。")
+        val stock = state.stocks[map.site.id] ?: return state.say("这一格没有城墙。")
+        if (side !in stock.walls.indices) return state.say("这一格没有城墙。")
+        val before = stock.walls[side]
+        if (before <= 0) return state.say("这面墙已经破了。")
+        val after = (before - CityWorks.WALL_HIT).coerceAtLeast(0)
+        val walls = stock.walls.toMutableList()
+        walls[side] = after
+        val name = CityWorks.wallName(stock.walls.size, side)
+        val line = if (after == 0) "${name}破了。" else "${name}耐久剩 $after。"
+        var current = state.copy(
+            stocks = state.stocks + (map.site.id to stock.copy(walls = walls)),
+            bands = state.bands.map { if (it.id == band.id) it.copy(acted = true, moved = true) else it },
+        )
+        if (before > 0) {
+            val loss = CityWorks.covered(15, true).coerceAtMost((band.soldiers / 3).coerceAtLeast(1)).coerceAtLeast(1)
+            current = current.copy(
+                bands = current.bands.map {
+                    if (it.id == band.id) it.copy(soldiers = (it.soldiers - loss).coerceAtLeast(1), acted = true, moved = true) else it
+                },
+            )
+            current = current.say("${name}反击，减兵 $loss。")
+        }
+        return current.say(line)
+    }
+
+    private fun occupyIfReady(state: FieldState, map: LocalBattleMap, bandId: String): FieldState {
+        val band = state.bands.find { it.id == bandId } ?: return state
+        if (band.localQ != LocalBattleMap.CENTER || band.localR != LocalBattleMap.CENTER) return state
+        val hold = state.holds[map.site.id] ?: return state
+        if (hold.forceId == band.forceId) return state
+        val garrison = state.bands.any { other ->
+            other.soldiers > 0 && !other.supply && other.forceId != band.forceId &&
+                other.siteId == map.site.id && (other.inside || other.localQ != null)
+        }
+        if (garrison) return state
+        val taken = state.copy(holds = state.holds + (map.site.id to hold.copy(forceId = band.forceId)))
+        val entered = taken.copy(
+            bands = taken.bands.map { item ->
+                when {
+                    item.id == band.id -> item.copy(
+                        inside = true,
+                        siteId = map.site.id,
+                        localQ = null,
+                        localR = null,
+                        marchTo = null,
+                    )
+                    item.localQ != null -> item.copy(localQ = null, localR = null)
+                    else -> item
+                }
+            },
+        )
+        return entered.say("${hold.name}守军被打光，城关易主。")
+    }
+
+    private fun cityOpen(map: LocalBattleMap, state: FieldState, q: Int, r: Int): Boolean {
+        val cell = map.at(q, r) ?: return false
+        if (!cityCell(cell) && cell.mark != LocalMark.WALL) return true
+        val walls = state.stocks[map.site.id]?.walls ?: map.wallHp
+        if (walls.isEmpty()) return true
+        return walls.any { it <= 0 }
+    }
+
+    private fun cityCell(cell: LocalCell): Boolean =
+        cell.mark == LocalMark.CITY || cell.mark == LocalMark.GATE || cell.mark == LocalMark.DOCK
+
+    private fun merge(before: FieldState, fought: FieldState): FieldState {
+        val localIds = before.bands.filter { it.localQ != null }.map { it.id }.toSet()
+        val kept = before.bands.filter { it.id !in localIds || fought.bands.any { now -> now.id == it.id } }
+        return before.copy(
+            bands = kept,
+            fighters = fought.fighters,
+            rng = fought.rng,
+            log = fought.log,
+            holds = fought.holds,
+        )
+    }
+
+    private fun putLocal(state: FieldState, bandId: String, q: Int, r: Int): FieldState = state.copy(
+        bands = state.bands.map { if (it.id == bandId) it.copy(localQ = q, localR = r) else it },
+    )
+
+    private fun entryCell(map: LocalBattleMap, from: Site?, site: Site, state: FieldState): Hex {
+        val dx = (from?.x ?: site.x - 0.05f) - site.x
+        val dy = (from?.y ?: site.y) - site.y
+        val edge = when {
+            kotlin.math.abs(dx) >= kotlin.math.abs(dy) && dx < 0f -> 0
+            kotlin.math.abs(dx) >= kotlin.math.abs(dy) && dx > 0f -> 1
+            dy < 0f -> 2
+            else -> 3
+        }
+        val candidates = ArrayList<Hex>()
+        when (edge) {
+            0 -> for (r in 0 until LocalBattleMap.SIZE) candidates += Hex(1, r)
+            1 -> for (r in 0 until LocalBattleMap.SIZE) candidates += Hex(LocalBattleMap.SIZE - 2, r)
+            2 -> for (q in 0 until LocalBattleMap.SIZE) candidates += Hex(q, 1)
+            else -> for (q in 0 until LocalBattleMap.SIZE) candidates += Hex(q, LocalBattleMap.SIZE - 2)
+        }
+        val taken = state.bands.mapNotNull { band ->
+            val q = band.localQ ?: return@mapNotNull null
+            val r = band.localR ?: return@mapNotNull null
+            Hex(q, r)
+        }.toSet()
+        val mid = LocalBattleMap.CENTER
+        return candidates
+            .filter { hex -> hex !in taken && walkable(map, hex.q, hex.r) }
+            .minByOrNull { FieldRules.hexDist(it.q, it.r, mid, mid) }
+            ?: Hex(1, mid)
+    }
+
+    private fun walkable(map: LocalBattleMap, q: Int, r: Int): Boolean {
+        val cell = map.at(q, r) ?: return false
+        if (cell.mark != LocalMark.GROUND) return cell.mark != LocalMark.WALL
+        return FieldRules.stepCost(cell.terrain, TroopKind.SPEAR) != null
+    }
+
+    private fun FieldState.say(line: String) = copy(log = (log + line).takeLast(FieldRules.LOG_KEEP))
+}
+
+class LocalAtlas(private val map: LocalBattleMap) : Atlas {
+    override fun terrain(q: Int, r: Int): Terrain? {
+        val cell = map.at(q, r) ?: return null
+        if (cell.mark == LocalMark.WALL) {
+            val side = cell.wallSide ?: 0
+            val hp = map.wallHp.getOrNull(side) ?: 0
+            return if (hp > 0) Terrain.MOUNTAIN else Terrain.PLAIN
+        }
+        if (cell.mark != LocalMark.GROUND) return Terrain.PLAIN
+        return cell.terrain
+    }
+
+    override fun neighbors(q: Int, r: Int): List<Hex> = map.neighbors(q, r)
+
+    override fun siteAt(q: Int, r: Int): String? = null
+
+    override fun hexOf(siteId: String): Hex? =
+        if (siteId == map.site.id) Hex(LocalBattleMap.CENTER, LocalBattleMap.CENTER) else null
+}
+
+/** 打部队时不当成攻城，避免一下既拆墙又减兵。 */
+private class TroopAtlas(private val inner: Atlas) : Atlas {
+    override fun terrain(q: Int, r: Int): Terrain? = inner.terrain(q, r)
+    override fun neighbors(q: Int, r: Int): List<Hex> = inner.neighbors(q, r)
+    override fun siteAt(q: Int, r: Int): String? = null
+    override fun hexOf(siteId: String): Hex? = inner.hexOf(siteId)
+}
+
+private class FlatLocalAtlas(
+    private val cells: Map<Hex, Terrain>,
+) : Atlas {
+    override fun terrain(q: Int, r: Int): Terrain? = cells[Hex(q, r)]
+    override fun neighbors(q: Int, r: Int): List<Hex> {
+        val deltas = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+        return deltas.map { Hex(q + it.first, r + it.second) }.filter { it in cells }
+    }
+    override fun siteAt(q: Int, r: Int): String? = null
+    override fun hexOf(siteId: String): Hex? = null
+}
