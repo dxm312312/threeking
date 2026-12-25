@@ -12,6 +12,7 @@ object LocalFight {
     const val END = "local-turn"
     const val NEED_WALL = "先拆墙。"
     const val TITLE_SIEGE = "攻城"
+    const val TITLE_FIELD = "官道遭遇"
     const val FIRE_LABEL = "放火"
     const val SCHEME_LABEL = "计策"
     const val FIRE_HINT = "再点要烧的格子。"
@@ -51,6 +52,29 @@ object LocalFight {
             return current.copy(bands = current.bands.map { it.copy(localQ = null, localR = null) })
         }
         return current.say("${map.site.name}$TITLE_SIEGE。")
+    }
+
+    fun beginField(state: FieldState, map: LocalBattleMap, meet: RoadMeet): FieldState {
+        var current = LocalFire.clear(state)
+        val ids = meet.bandIds.toSet()
+        val armies = current.bands.filter { it.id in ids && !it.supply && it.soldiers > 0 }
+        for (band in armies) {
+            val edge = if (band.forceId == current.humanId) 0 else 1
+            val spot = fieldEntry(map, edge, current)
+            current = putLocal(current, band.id, spot.q, spot.r)
+        }
+        if (armies.size < 2) {
+            return current.copy(bands = current.bands.map { it.copy(localQ = null, localR = null) })
+        }
+        return current.say("$TITLE_FIELD。")
+    }
+
+    fun stillOpen(map: LocalBattleMap, state: FieldState): Boolean =
+        if (map.field) fighting(state) && !fieldSettled(state) else fighting(state)
+
+    fun fieldSettled(state: FieldState): Boolean {
+        val live = state.bands.filter { it.localQ != null && it.soldiers > 0 && !it.supply }
+        return live.map { it.forceId }.distinct().size <= 1
     }
 
     fun place(state: FieldState, bandId: String, q: Int, r: Int): FieldState = putLocal(state, bandId, q, r)
@@ -218,7 +242,22 @@ object LocalFight {
         return cleared.say("撤回全国图。")
     }
 
+    fun leave(state: FieldState, map: LocalBattleMap): FieldState {
+        if (!map.field) return leave(state, map.site.id)
+        val quiet = state.bands.filter { it.localQ != null }.map { it.id }.toSet()
+        val cleared = state.copy(
+            fires = emptyMap(),
+            quietMeet = state.quietMeet + quiet,
+            bands = state.bands.map { band ->
+                if (band.localQ == null) band
+                else band.copy(localQ = null, localR = null, moved = false, acted = false)
+            },
+        )
+        return cleared.say("撤回全国图。")
+    }
+
     fun titleOf(map: LocalBattleMap, state: FieldState): String {
+        if (map.field) return TITLE_FIELD
         return if (fighting(state)) "${map.site.name}$TITLE_SIEGE" else map.site.name
     }
 
@@ -293,6 +332,7 @@ object LocalFight {
     }
 
     private fun occupyIfReady(state: FieldState, map: LocalBattleMap, bandId: String): FieldState {
+        if (map.field) return state
         val band = state.bands.find { it.id == bandId } ?: return state
         if (band.localQ != LocalBattleMap.CENTER || band.localR != LocalBattleMap.CENTER) return state
         val hold = state.holds[map.site.id] ?: return state
@@ -374,6 +414,25 @@ object LocalFight {
             .filter { hex -> hex !in taken && walkable(map, hex.q, hex.r) }
             .minByOrNull { FieldRules.hexDist(it.q, it.r, mid, mid) }
             ?: Hex(1, mid)
+    }
+
+    private fun fieldEntry(map: LocalBattleMap, edge: Int, state: FieldState): Hex {
+        val candidates = ArrayList<Hex>()
+        if (edge == 0) {
+            for (r in 0 until LocalBattleMap.SIZE) candidates += Hex(1, r)
+        } else {
+            for (r in 0 until LocalBattleMap.SIZE) candidates += Hex(LocalBattleMap.SIZE - 2, r)
+        }
+        val taken = state.bands.mapNotNull { band ->
+            val q = band.localQ ?: return@mapNotNull null
+            val r = band.localR ?: return@mapNotNull null
+            Hex(q, r)
+        }.toSet()
+        val mid = LocalBattleMap.CENTER
+        return candidates
+            .filter { hex -> hex !in taken && walkable(map, hex.q, hex.r) }
+            .minByOrNull { FieldRules.hexDist(it.q, it.r, mid, mid) }
+            ?: Hex(if (edge == 0) 1 else LocalBattleMap.SIZE - 2, mid)
     }
 
     private fun walkable(map: LocalBattleMap, q: Int, r: Int): Boolean {

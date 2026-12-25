@@ -1873,8 +1873,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 campaign = FieldRules.endTurn(state, map, Season.linksOf(sites), sites, paused = localMap != null)
                 startEnemyMarches(before)
                 campaign?.let { after ->
-                    RoadMarch.localToOpen(beforeState, after, sites)?.let { id ->
-                        byId[id]?.let { openLocal(it) }
+                    val city = RoadMarch.localToOpen(beforeState, after, sites)
+                    if (city != null) {
+                        byId[city]?.let { openLocal(it) }
+                    } else {
+                        RoadMarch.meetToOpen(after, sites)?.let { openField(it) }
                     }
                 }
             }
@@ -2190,7 +2193,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 localFire = false
                 localSchemeOpen = false
                 nextScheme = null
-                if (campaign?.let { LocalFight.fighting(it) } != true) leaveLocal()
+                val openMap = localMap
+                if (openMap == null || campaign?.let { LocalFight.stillOpen(openMap, it) } != true) leaveLocal()
             }
             "reset" -> {
                 val site = pendingForce?.let { Opening.seat(it) }?.let { byId[it.siteId] }
@@ -2551,11 +2555,35 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         layoutButtons()
     }
 
-    private fun leaveLocal() {
-        val siteId = localMap?.site?.id
+    private fun openField(meet: RoadMeet) {
+        keepCamX = camera.position.x
+        keepCamY = camera.position.y
+        keepCamZoom = camera.zoom
+        val from = byId[meet.fromId] ?: return
+        val to = byId[meet.toId] ?: return
+        localMap = LocalBattleMap.generateField(from, to, sites)
         val state = campaign
-        if (siteId != null && state != null && LocalFight.fighting(state)) {
-            campaign = LocalFight.leave(state, siteId)
+        val map = localMap
+        if (state != null && map != null) {
+            campaign = LocalFight.beginField(state, map, meet)
+        }
+        localAttack = false
+        localMove = false
+        localFire = false
+        localSchemeOpen = false
+        nextScheme = null
+        selectedBandId = campaign?.bands?.firstOrNull { it.forceId == campaign?.humanId && it.localQ != null && !it.inside }?.id
+        camera.position.set(0.5f, 0.5f, 0f)
+        camera.zoom = 1f
+        camera.update()
+        layoutButtons()
+    }
+
+    private fun leaveLocal() {
+        val map = localMap
+        val state = campaign
+        if (map != null && state != null && LocalFight.fighting(state)) {
+            campaign = LocalFight.leave(state, map)
         }
         localMap = null
         localAttack = false
@@ -2683,13 +2711,17 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             campaign = LocalFight.strike(state, live, selected.id, cell.q, cell.r, named)
             localAttack = false
             localMap = live.withWalls(campaign?.stocks?.get(map.site.id)?.walls ?: live.wallHp)
-            if (campaign?.let { LocalFight.fighting(it) } != true) leaveLocal()
+            val after = localMap
+            if (after == null || campaign?.let { LocalFight.stillOpen(after, it) } != true) leaveLocal()
             return
         }
         val live = map.withWalls(state.stocks[map.site.id]?.walls ?: map.wallHp)
         campaign = LocalFight.move(state, live, selected.id, cell.q, cell.r)
         localMove = false
-        if (campaign?.holds?.get(map.site.id)?.forceId == state.humanId && campaign?.let { LocalFight.fighting(it) } != true) {
+        val afterMove = campaign
+        if (map.field) {
+            if (afterMove == null || !LocalFight.stillOpen(map, afterMove)) leaveLocal()
+        } else if (afterMove?.holds?.get(map.site.id)?.forceId == state.humanId && afterMove.let { LocalFight.fighting(it) } != true) {
             leaveLocal()
         }
     }
@@ -2798,6 +2830,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         cityMenu = null
         pendingCity = null
         selectedSite = byId[targetId]
+        RoadMarch.meetToOpen(next, sites)?.let { openField(it) }
         refreshReach()
         layoutButtons()
     }

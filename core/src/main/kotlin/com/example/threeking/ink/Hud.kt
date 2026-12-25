@@ -312,6 +312,7 @@ object Hud {
         append(LocalFight.SCHEME_LABEL)
         append(LocalFight.FIRE_HINT)
         append(LocalBattleMap.LEAVE_LABEL)
+        append(LocalFight.TITLE_FIELD)
         append(LocalFight.NEED_WALL)
         append("结束回合")
         append(turnLine(12, "你"))

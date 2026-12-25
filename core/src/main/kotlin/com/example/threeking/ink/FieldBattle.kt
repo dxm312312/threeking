@@ -167,6 +167,8 @@ data class FieldState(
     val techs: Map<String, Set<String>> = emptyMap(),
     /** 小地图着火格。键是格子，值是还烧几旬。离开小地图后清空。 */
     val fires: Map<Long, Int> = emptyMap(),
+    /** 刚从野外遭遇撤回的部队。下一旬行军前不再立刻重开同一场。 */
+    val quietMeet: Set<String> = emptySet(),
 )
 
 interface Atlas {

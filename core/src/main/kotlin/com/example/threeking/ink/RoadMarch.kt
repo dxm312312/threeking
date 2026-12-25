@@ -158,7 +158,7 @@ object RoadMarch {
 
     fun advance(state: FieldState, sites: List<Site>, atlas: Atlas?, paused: Boolean = false): FieldState {
         if (paused) return state
-        var current = state
+        var current = if (state.quietMeet.isEmpty()) state else state.copy(quietMeet = emptySet())
         val ids = current.bands.filter { marching(it) }.map { it.id }
         for (id in ids) {
             val band = current.bands.find { it.id == id } ?: continue
@@ -170,6 +170,36 @@ object RoadMarch {
             }
         }
         return current
+    }
+
+    fun hopOf(sites: List<Site>, band: Band): Pair<String, String>? {
+        if (!marching(band)) return null
+        val fromId = band.marchFrom ?: return null
+        val toId = band.marchTo ?: return null
+        val road = path(sites, fromId, toId) ?: return null
+        if (road.size < 2) return null
+        val hops = road.size - 1
+        val total = band.marchTotal.coerceAtLeast(1)
+        val walked = (total - band.marchLeft).coerceAtLeast(0)
+        val hop = ((walked * hops) / total).coerceIn(0, hops - 1)
+        val a = road[hop]
+        val b = road[hop + 1]
+        return if (a <= b) a to b else b to a
+    }
+
+    fun meetToOpen(state: FieldState, sites: List<Site>): RoadMeet? {
+        val armies = state.bands.filter { marching(it) && !it.supply && it.soldiers > 0 }
+        val grouped = armies.groupBy { hopOf(sites, it) }
+        for ((hop, list) in grouped) {
+            if (hop == null || list.size < 2) continue
+            val hostile = list.any { a -> list.any { b -> Diplomacy.wars(state, a.forceId, b.forceId) } }
+            if (!hostile) continue
+            if (list.none { it.forceId == state.humanId }) continue
+            val humanIds = list.filter { it.forceId == state.humanId }.map { it.id }
+            if (humanIds.isNotEmpty() && humanIds.all { it in state.quietMeet }) continue
+            return RoadMeet(hop.first, hop.second, list.map { it.id })
+        }
+        return null
     }
 
     fun localToOpen(before: FieldState, after: FieldState, sites: List<Site>): String? {
@@ -312,3 +342,9 @@ object RoadMarch {
 
     private fun FieldState.say(line: String) = copy(log = (log + line).takeLast(FieldRules.LOG_KEEP))
 }
+
+data class RoadMeet(
+    val fromId: String,
+    val toId: String,
+    val bandIds: List<String>,
+)

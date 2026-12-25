@@ -25,6 +25,9 @@ class LocalBattleMap(
     val cells: List<LocalCell>,
     val wallHp: List<Int>,
     val wallMax: Int,
+    val field: Boolean = false,
+    val roadFrom: String? = null,
+    val roadTo: String? = null,
 ) {
     private val index = cells.associateBy { key(it.q, it.r) }
 
@@ -36,7 +39,7 @@ class LocalBattleMap(
 
     fun wallSides(): Set<Int> = wallCells().mapNotNull { it.wallSide }.toSet()
 
-    fun withWalls(hp: List<Int>): LocalBattleMap = LocalBattleMap(site, cells, hp, wallMax)
+    fun withWalls(hp: List<Int>): LocalBattleMap = LocalBattleMap(site, cells, hp, wallMax, field, roadFrom, roadTo)
 
     fun pick(dataX: Float, dataY: Float): LocalCell? {
         val q = (dataX * SIZE).toInt()
@@ -68,6 +71,7 @@ class LocalBattleMap(
         const val OPEN = "local-map"
         const val LEAVE = "leave-local"
         const val LEAVE_LABEL = "撤回全国图"
+        const val FIELD_NAME = "官道"
 
         fun generate(site: Site, sites: List<Site>, wallsHp: List<Int>? = null): LocalBattleMap {
             TerrainField.bindSites(sites)
@@ -94,6 +98,33 @@ class LocalBattleMap(
             val count = CityWorks.wallCount(site.kind)
             val hp = if (wallsHp != null && wallsHp.size == count) wallsHp else List(count) { max }
             return LocalBattleMap(site, cells, hp, max)
+        }
+
+        fun generateField(from: Site, to: Site, sites: List<Site>): LocalBattleMap {
+            TerrainField.bindSites(sites)
+            val midX = (from.x + to.x) / 2f
+            val midY = (from.y + to.y) / 2f
+            val roadFrom = if (from.id <= to.id) from.id else to.id
+            val roadTo = if (from.id <= to.id) to.id else from.id
+            val site = Site(
+                id = "field:$roadFrom:$roadTo",
+                name = FIELD_NAME,
+                kind = SiteKind.PORT,
+                x = midX,
+                y = midY,
+                region = from.region,
+                tier = 3,
+                startForce = null,
+                note = "",
+                links = emptyList(),
+            )
+            val cells = ArrayList<LocalCell>(SIZE * SIZE)
+            for (r in 0 until SIZE) {
+                for (q in 0 until SIZE) {
+                    cells += LocalCell(q, r, sample(site, q, r), LocalMark.GROUND)
+                }
+            }
+            return LocalBattleMap(site, cells, emptyList(), 0, field = true, roadFrom = roadFrom, roadTo = roadTo)
         }
 
         fun worldOf(q: Int, r: Int): Pair<Float, Float> {
