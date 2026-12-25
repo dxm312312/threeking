@@ -166,6 +166,8 @@ object Hud {
 
     fun marchHint(cost: Int, left: Int) = "花费${cost}，还剩${left}。"
 
+    fun pickTargetHint() = RoadMarch.PICK_TARGET
+
     fun logFilterLabel(season: Int?) = BattleLog.label(season)
 
     fun briefingTitle() = "操作说明"

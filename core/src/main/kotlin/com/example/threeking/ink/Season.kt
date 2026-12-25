@@ -799,6 +799,8 @@ object Season {
             .put("siteId", band.siteId).put("inside", band.inside).put("moved", band.moved).put("acted", band.acted)
             .put("supply", band.supply).put("dry", band.dry).put("starving", band.starving)
             .put("laborers", band.laborers).put("escorts", band.escorts).put("drag", band.drag.name)
+            .put("marchFrom", band.marchFrom).put("marchTo", band.marchTo)
+            .put("marchLeft", band.marchLeft).put("marchTotal", band.marchTotal)
     }
 
     private fun bandFrom(item: JSONObject): Band {
@@ -824,6 +826,10 @@ object Season {
             laborers = item.optInt("laborers"),
             escorts = item.optInt("escorts"),
             drag = dragOf(item.optString("drag")),
+            marchFrom = item.nullable("marchFrom"),
+            marchTo = item.nullable("marchTo"),
+            marchLeft = item.optInt("marchLeft"),
+            marchTotal = item.optInt("marchTotal"),
         )
     }
 

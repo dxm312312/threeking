@@ -100,6 +100,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private var rosterCity: String? = null
     private var facilityPick = 0
     private var pendingCity: String? = null
+    private var pendingMarchFrom: String? = null
     private var cityPick: String? = null
     private var pactOfficer: String? = null
     private var pactForce: String? = null
@@ -779,6 +780,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 cell.x to worldY(cell.y)
             }
         }
+        if (RoadMarch.marching(band) || (!band.inside && (band.marchFrom != null || band.siteId != null))) {
+            val at = RoadMarch.drawAt(state = campaign ?: return null, sites = sites, band = band)
+            if (at != null) return at.first to worldY(at.second)
+        }
         val cell = tiles().at(band.q, band.r) ?: return null
         return cell.x to worldY(cell.y)
     }
@@ -1231,8 +1236,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun unitFacts(state: FieldState, band: Band): List<String> {
-        val place = band.siteId?.let { byId[it]?.name }?.let { name -> if (band.inside) "在$name" else name }
-            ?: "${band.q},${band.r}"
+        val place = when {
+            RoadMarch.marching(band) -> {
+                val dest = band.marchTo?.let { byId[it]?.name } ?: band.marchTo
+                "路上，去$dest，还剩${band.marchLeft}旬"
+            }
+            band.siteId != null -> byId[band.siteId]?.name?.let { name -> if (band.inside) "在$name" else name }
+                ?: "${band.q},${band.r}"
+            else -> "${band.q},${band.r}"
+        }
         if (band.supply) {
             val who = band.leaderId?.let { state.fighters[it]?.name } ?: "无"
             return listOf(
@@ -1300,10 +1312,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun refreshReach() {
-        val state = campaign
-        val map = atlas
-        val band = state?.bands?.find { it.id == selectedBandId && it.forceId == state.humanId }
-        reach = if (state == null || map == null || band == null) emptySet() else FieldRules.reachable(state, band, map).keys
+        reach = emptySet()
     }
 
     private fun clearPreview() {
@@ -1318,6 +1327,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val state = campaign ?: return
         val map = atlas ?: return
         val band = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId } ?: return
+        if (!NationalOverview.SHOW_GRID) return
         cursor.set(screenX.toFloat(), screenY.toFloat(), 0f)
         camera.unproject(cursor)
         val cell = tiles().atWorld(cursor.x, 1f - cursor.y) ?: return
@@ -1355,10 +1365,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         for (band in state.bands) {
             if (band.inside) continue
             if (!band.supply && band.soldiers <= 0) continue
-            val cell = tiles().at(band.q, band.r) ?: continue
-            val (cx, cy) = screenOf(cell.x, cell.y)
-            val (rx, _) = screenOf(cell.x + tiles().size * 0.5f, cell.y)
-            val (_, uy) = screenOf(cell.x, cell.y - tiles().size * 0.5f)
+            val at = bandDrawAt(band) ?: continue
+            val dataY = 1f - at.second
+            val (cx, cy) = screenOf(at.first, dataY)
+            val (rx, _) = screenOf(at.first + NationalOverview.MARK * 0.5f, dataY)
+            val (_, uy) = screenOf(at.first, dataY - NationalOverview.MARK * 0.5f)
             val halfX = kotlin.math.abs(rx - cx)
             val halfY = kotlin.math.abs(uy - cy)
             val dx = screenX - cx
@@ -1385,8 +1396,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (previous != null && band.id != previous.id && Diplomacy.wars(state, previous.forceId, band.forceId) &&
             FieldRules.hexDist(previous.q, previous.r, band.q, band.r) <= attackRange(previous)
         ) {
-            if (nextScheme != null) castScheme(previous, band.q, band.r)
-            else attack(previous, band.q, band.r, band.members())
+            if (band.inside || atlas?.siteAt(band.q, band.r) != null) {
+                campaign = state.note(RoadMarch.NATIONAL_WALL)
+            } else if (nextScheme != null) {
+                castScheme(previous, band.q, band.r)
+            } else {
+                attack(previous, band.q, band.r, band.members())
+            }
         }
         selectedBandId = band.id
         selectedSite = null
@@ -1426,6 +1442,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private fun attack(band: Band, q: Int, r: Int, members: List<String>) {
         val state = campaign ?: return
         val map = atlas ?: return
+        if (RoadMarch.refuseNationalWall(map, q, r) && state.bands.none { !it.inside && it.q == q && it.r == r && Diplomacy.wars(state, band.forceId, it.forceId) }) {
+            campaign = state.note(RoadMarch.NATIONAL_WALL)
+            return
+        }
         val named = if (namedOfficer != null && namedOfficer in members) namedOfficer!! else members.firstOrNull() ?: ""
         val tactic = nextTactic
         val siege = nextSiege
@@ -1822,8 +1842,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         when (id) {
             "march" -> {
                 val site = selectedSite
-                campaign = if (site == null) state.copy(log = (state.log + "先点一座自己的城。").takeLast(FieldRules.LOG_KEEP))
-                else FieldRules.deploy(state, site.id, map)
+                if (site == null) {
+                    campaign = state.copy(log = (state.log + "先点一座自己的城。").takeLast(FieldRules.LOG_KEEP))
+                } else {
+                    pendingMarchFrom = site.id
+                    campaign = state.note(RoadMarch.PICK_TARGET)
+                }
             }
             "wagon" -> beginWagon()
             "drop" -> {
@@ -1847,8 +1871,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "turn" -> {
                 val before = state.bands.associate { it.id to Hex(it.q, it.r) }
-                campaign = FieldRules.endTurn(state, map, Season.linksOf(sites))
+                val beforeState = state
+                campaign = FieldRules.endTurn(state, map, Season.linksOf(sites), sites, paused = localMap != null)
                 startEnemyMarches(before)
+                campaign?.let { after ->
+                    RoadMarch.localToOpen(beforeState, after, sites)?.let { id ->
+                        byId[id]?.let { openLocal(it) }
+                    }
+                }
             }
             else -> pressSeason(id)
         }
@@ -1999,6 +2029,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         }
         if (fromHex != null) {
             val state = campaign
+            if (pendingMarchFrom != null && state != null) {
+                startRoadMarch(state, pendingMarchFrom!!, fromHex.id)
+                return
+            }
             val selected = state?.bands?.find { it.id == selectedBandId && it.forceId == state.humanId }
             val enemyCity = state?.holds?.get(fromHex.id)?.forceId?.let { Diplomacy.canFight(state, state.humanId, it) } == true
             val cityHex = cell ?: ground?.hexOf(fromHex.id)?.let { board?.at(it.q, it.r) }
@@ -2023,13 +2057,18 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 selectBand(occupant)
                 return
             }
-            if (moveBand(cell)) return
+            if (NationalOverview.SHOW_GRID && moveBand(cell)) return
         }
         val nearest = sites.minByOrNull { hypot(it.x - dataX, it.y - dataY) }
         if (nearest != null) {
             val p = project(nearest.x, nearest.y)
             val pixel = hypot(p.x - screenX, p.y - (Gdx.graphics.height - screenY))
             if (pixel < 28f) {
+                val state = campaign
+                if (pendingMarchFrom != null && state != null) {
+                    startRoadMarch(state, pendingMarchFrom!!, nearest.id)
+                    return
+                }
                 pickSite(nearest, cell?.terrain ?: TerrainField.terrainAt(nearest.x, nearest.y))
                 return
             }
@@ -2039,6 +2078,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         menuSiteId = null
         cityMenu = null
         wagonPick = WagonPick.NONE
+        pendingMarchFrom = null
         closeCityOrder()
         namedOfficer = null
         inspected = false
@@ -2138,6 +2178,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 menuSiteId = null
                 cityMenu = null
                 wagonPick = WagonPick.NONE
+                pendingMarchFrom = null
                 closeCityOrder()
                 nextScheme = null
                 nextSiege = false
@@ -2394,7 +2435,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             },
             confirm = showCity && pendingCity != null,
             confirmEnabled = pendingCity?.let { CityOrder.canRun(it, cityPick) } == true,
-            hintLine = if (previewCost != null && previewLeft != null) Hud.marchHint(previewCost!!, previewLeft!!) else null,
+            hintLine = when {
+                pendingMarchFrom != null -> Hud.pickTargetHint()
+                previewCost != null && previewLeft != null -> Hud.marchHint(previewCost!!, previewLeft!!)
+                else -> null
+            },
             logFilter = Hud.logFilterLabel(logSeason),
             showPortrait = focusedPortrait(state, band, showRoster, showOfficers) != null,
             awaitingMap = awaitingMap,
@@ -2546,9 +2591,25 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         campaign = state.note(if (CityOrder.canRun(id, cityPick)) "再点执行。" else "先点一名在城武将。")
     }
 
+    private fun startRoadMarch(state: FieldState, fromId: String, targetId: String) {
+        val before = state
+        val next = RoadMarch.depart(state, fromId, targetId, sites, atlas)
+        pendingMarchFrom = if (next.bands.any { RoadMarch.marching(it) && it.forceId == state.humanId && it.marchFrom == fromId }) {
+            null
+        } else {
+            fromId
+        }
+        campaign = next
+        hearBattle(before.log)
+        cityMenu = null
+        pendingCity = null
+        selectedSite = byId[targetId]
+        refreshReach()
+        layoutButtons()
+    }
+
     private fun confirmCity() {
         val state = campaign ?: return
-        val map = atlas
         val cmd = pendingCity ?: return
         if (!CityOrder.canRun(cmd, cityPick)) {
             campaign = state.note("先点一名在城武将。")
@@ -2575,7 +2636,13 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                     state.note("先点一方势力。")
                 }
             }
-            "march" -> if (site == null || map == null) state.note("先点一座自己的城。") else FieldRules.deploy(state, site, map)
+            "march" -> {
+                if (site == null) state.note("先点一座自己的城。")
+                else {
+                    pendingMarchFrom = site
+                    state.note(RoadMarch.PICK_TARGET)
+                }
+            }
             "recruit" -> cityAct(state, site) { Season.recruit(state, it) }
             "calm" -> {
                 if (who == null || site == null) state.note("先点一名在城武将。")

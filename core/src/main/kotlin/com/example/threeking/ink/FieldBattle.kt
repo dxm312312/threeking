@@ -131,6 +131,14 @@ data class Band(
     val escorts: Int = 0,
     /** 计策留下的移动限制。 */
     val drag: Drag = Drag.NONE,
+    /** 全国图行军：从哪座城出发。 */
+    val marchFrom: String? = null,
+    /** 全国图行军：去哪座城。行军中非空。 */
+    val marchTo: String? = null,
+    /** 全国图行军：还剩几旬。 */
+    val marchLeft: Int = 0,
+    /** 全国图行军：全程几旬。 */
+    val marchTotal: Int = 0,
 ) {
     fun members(): List<String> = listOfNotNull(leaderId) + deputyIds
 
@@ -713,14 +721,21 @@ object FieldRules {
         return state.edit(atk.id) { it.copy(soldiers = (it.soldiers - counter).coerceAtLeast(1)) }
     }
 
-    fun endTurn(state: FieldState, atlas: Atlas, links: Map<String, List<String>> = emptyMap()): FieldState {
+    fun endTurn(
+        state: FieldState,
+        atlas: Atlas,
+        links: Map<String, List<String>> = emptyMap(),
+        sites: List<Site> = emptyList(),
+        paused: Boolean = false,
+    ): FieldState {
         val finished = state.season
         var current = Season.settle(state)
         current = applySurroundMorale(current, atlas)
         current = moraleTrouble(current)
         current = feed(current, atlas)
         current = current.copy(bands = current.bands.map { it.copy(moved = false, acted = false) })
-        current = Court.act(current, atlas, links)
+        if (sites.isNotEmpty()) current = RoadMarch.advance(current, sites, atlas, paused)
+        current = Court.act(current, atlas, links, sites)
         current = current.copy(bands = current.bands.map { band ->
             if (band.drag == Drag.ONE || band.drag == Drag.STOP) band.copy(drag = Drag.NONE) else band
         })
@@ -1111,8 +1126,11 @@ object FieldRules {
         val band = state.bands.find { it.id == id } ?: return state
         if (band.supply || band.inside || band.soldiers <= 0) return state
         val carts = state.bands.filter { it.supply && it.forceId == band.forceId }
-        val near = carts.filter { hexDist(band.q, band.r, it.q, it.r) <= SUPPLY_RANGE }
-        val open = near.filter { pathOpen(state, band, it, atlas) }
+        val roadCarts = if (band.marchTo != null) {
+            carts.filter { it.marchTo == band.marchTo || it.siteId == band.marchTo }
+        } else emptyList()
+        val near = if (roadCarts.isNotEmpty()) roadCarts else carts.filter { hexDist(band.q, band.r, it.q, it.r) <= SUPPLY_RANGE }
+        val open = if (roadCarts.isNotEmpty()) roadCarts else near.filter { pathOpen(state, band, it, atlas) }
             .sortedBy { hexDist(band.q, band.r, it.q, it.r) }
         if (near.isNotEmpty() && open.isEmpty()) return cutOff(state, band, true)
         if (open.isNotEmpty()) {

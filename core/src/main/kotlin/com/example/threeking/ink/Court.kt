@@ -11,17 +11,28 @@ object Court {
     const val CART_GAP = 3
     const val LABOR = 1000
 
-    fun act(state: FieldState, atlas: Atlas, links: Map<String, List<String>> = emptyMap()): FieldState {
+    fun act(
+        state: FieldState,
+        atlas: Atlas,
+        links: Map<String, List<String>> = emptyMap(),
+        sites: List<Site> = emptyList(),
+    ): FieldState {
         var current = state
         var housed = false
+        val roads = if (sites.isNotEmpty()) sites else emptyList()
         for (forceId in forces(current)) {
             if (forceId == current.humanId) continue
             val before = current
             current = manage(current, forceId, atlas, links)
             if (current.stocks != before.stocks || current.shipments != before.shipments) housed = true
-            current = sortie(current, forceId, atlas)
-            current = escort(current, forceId, atlas)
-            current = march(current, forceId, atlas)
+            if (roads.isNotEmpty()) {
+                current = sortieRoad(current, forceId, atlas, roads)
+                current = marchRoad(current, forceId, roads)
+            } else {
+                current = sortie(current, forceId, atlas)
+                current = escort(current, forceId, atlas)
+                current = march(current, forceId, atlas)
+            }
             current = guard(current, forceId, atlas)
         }
         return if (housed) current.copy(log = (current.log + "其他势力这一旬也在城里征兵运粮。").takeLast(FieldRules.LOG_KEEP)) else current
@@ -110,6 +121,55 @@ object Court {
         }
         next = cartOut(next, forceId, city.first, atlas)
         return next
+    }
+
+    private fun sortieRoad(state: FieldState, forceId: String, atlas: Atlas, sites: List<Site>): FieldState {
+        val pick = state.holds.values
+            .filter { it.forceId == forceId && canSortie(state, it.siteId, forceId, atlas) }
+            .flatMap { city ->
+                state.holds.values.mapNotNull { goal ->
+                    if (!Diplomacy.canFight(state, forceId, goal.forceId)) return@mapNotNull null
+                    val hops = RoadMarch.hops(sites, city.siteId, goal.siteId)
+                    if (hops <= 0) null else Triple(city.siteId, goal.siteId, hops)
+                }
+            }
+            .minByOrNull { it.third }
+            ?: return state
+        val before = state.bands.map { it.id }.toSet()
+        val next = asForce(state, forceId, keepLog = true) { RoadMarch.depart(it, pick.first, pick.second, sites, atlas) }
+        if (next.bands.none { it.id !in before && !it.inside && !it.supply }) {
+            return state
+        }
+        return next
+    }
+
+    private fun marchRoad(state: FieldState, forceId: String, sites: List<Site>): FieldState {
+        var current = state
+        val ids = current.bands.filter { !it.inside && !it.supply && it.forceId == forceId && it.soldiers > 0 }.map { it.id }
+        for (id in ids) {
+            val band = current.bands.find { it.id == id } ?: continue
+            if (RoadMarch.marching(band) || band.acted) continue
+            if (band.siteId != null && RoadMarch.opensLocal(current, forceId, band.siteId)) continue
+            val fromId = band.siteId ?: band.marchFrom
+                ?: current.holds.values.firstOrNull { it.forceId == forceId }?.siteId
+                ?: continue
+            val goal = nearestEnemy(current, forceId, sites, fromId) ?: continue
+            if (fromId == goal) continue
+            current = RoadMarch.begin(current, id, fromId, goal, sites)
+        }
+        return current
+    }
+
+    private fun nearestEnemy(state: FieldState, forceId: String, sites: List<Site>, fromId: String? = null): String? {
+        val origin = fromId ?: state.holds.values.firstOrNull { it.forceId == forceId }?.siteId ?: return null
+        return state.holds.values
+            .filter { Diplomacy.canFight(state, forceId, it.forceId) }
+            .mapNotNull { hold ->
+                val hops = RoadMarch.hops(sites, origin, hold.siteId)
+                if (hops <= 0) null else hold.siteId to hops
+            }
+            .minByOrNull { it.second }
+            ?.first
     }
 
     private fun canSortie(state: FieldState, siteId: String, forceId: String, atlas: Atlas): Boolean {
