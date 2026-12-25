@@ -449,7 +449,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shapes.projectionMatrix = hudCamera.combined
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        drawHudChrome(sh)
+        drawHudChrome()
         drawMiniMapPaper()
         shapes.end()
 
@@ -460,8 +460,15 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (!scene.inPlay && !holdingInput() && hasPick) drawPanelText()
         font.color = Color(0.16f, 0.12f, 0.08f, 1f)
         titleFont.color = Color(0.16f, 0.12f, 0.08f, 1f)
-        titleFont.draw(batch, "建安五年", 28f, sh - 34f)
-        if (!holdingInput()) font.draw(batch, "官渡", 36f, sh - 70f)
+        val year = Hud.yearHud(sh, showScenario = !holdingInput())
+        titleFont.data.setScale(scene.scale)
+        titleFont.draw(batch, year.year.text, year.year.x, year.year.y)
+        titleFont.data.setScale(1f)
+        if (year.scenario != null) {
+            font.data.setScale(scene.scale)
+            font.draw(batch, year.scenario.text, year.scenario.x, year.scenario.y)
+            font.data.setScale(1f)
+        }
         if (scene.inPlay) drawBattleText()
         font.data.setScale(scene.scale)
         drawHudWords()
@@ -861,22 +868,19 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         drawPaper(HudRect(16f, 48f, 250f, 132f), scene.scale)
     }
 
-    private fun drawHudChrome(screenH: Float) {
+    private fun drawHudChrome() {
         if (!scene.inPlay && !holdingInput() && hasPick) drawPanel()
         for (panel in scene.panels) drawPaper(panel, scene.scale)
         drawLoadBar()
-        drawYearPlate(screenH)
+        drawYearPlate()
         drawTurnPlate()
         for (button in scene.buttons) drawToken(button)
         drawCaptionBacking()
     }
 
-    private fun drawYearPlate(screenH: Float) {
-        if (holdingInput()) {
-            drawPaper(HudRect(12f, screenH - 52f, 156f, 44f), scene.scale)
-        } else {
-            drawPaper(HudRect(12f, screenH - 94f, 176f, 86f), scene.scale)
-        }
+    private fun drawYearPlate() {
+        val year = Hud.yearHud(Gdx.graphics.height.toFloat(), showScenario = !holdingInput())
+        drawPaper(year.plate, scene.scale)
     }
 
     private fun drawTurnPlate() {

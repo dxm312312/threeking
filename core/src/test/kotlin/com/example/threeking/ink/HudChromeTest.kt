@@ -13,6 +13,15 @@ import java.nio.ByteOrder
 
 class HudChromeTest {
     @Test
+    fun yearPlateKeepsTitleInsideScreen() {
+        assertYearHud(1600f, 900f, showScenario = false)
+        assertYearHud(1600f, 900f, showScenario = true)
+        assertYearHud(1280f, 720f, showScenario = false)
+        assertYearHud(1280f, 720f, showScenario = true)
+        assertYearHud(1920f, 1080f, showScenario = true)
+    }
+
+    @Test
     fun buttonSinkGivesPressFeel() {
         val lip = 8f
         val held = Hud.buttonSink(lip, 1f, held = true, hover = false, pulseLeft = 0f)
@@ -400,6 +409,32 @@ class HudChromeTest {
         assertTrue(turn.y <= 900f - 120f)
         assertNoOverlap(scene.buttons)
         assertOnScreen(scene, 1600f, 900f)
+    }
+
+    private fun assertYearHud(width: Float, height: Float, showScenario: Boolean) {
+        val year = Hud.yearHud(height, showScenario)
+        val plate = year.plate
+        assertEquals("建安五年", year.year.text)
+        assertTrue(plate.x >= 0f)
+        assertTrue(plate.y >= 0f)
+        assertTrue(plate.x + plate.w <= width + 0.5f)
+        assertTrue(plate.y + plate.h <= height + 0.5f)
+        assertTrue(year.year.y + year.titleSize <= height - 0.5f)
+        assertTrue(year.year.y + year.titleSize <= plate.y + plate.h - 0.5f)
+        assertTrue(year.year.y - year.titleDescent >= plate.y - 0.5f)
+        assertTrue(year.year.x >= plate.x + 0.5f)
+        assertTrue(year.year.x + year.year.wrapWidth <= plate.x + plate.w + 0.5f)
+        if (showScenario) {
+            val scenario = year.scenario
+            assertNotNull(scenario)
+            assertEquals("官渡", scenario!!.text)
+            assertEquals(year.year.x, scenario.x)
+            assertTrue(scenario.y + year.bodySize <= year.year.y - year.titleDescent + 0.5f)
+            assertTrue(scenario.y - year.bodyDescent >= plate.y - 0.5f)
+            assertTrue(scenario.x + scenario.wrapWidth <= plate.x + plate.w + 0.5f)
+        } else {
+            assertEquals(null, year.scenario)
+        }
     }
 
     private fun play(

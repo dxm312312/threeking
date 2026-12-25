@@ -37,6 +37,17 @@ data class HudText(
     val wrapWidth: Float,
 )
 
+/** 左上年号。compact 时只写「建安五年」，对局里再写「官渡」。 */
+data class YearHud(
+    val plate: HudRect,
+    val year: HudText,
+    val scenario: HudText?,
+    val titleSize: Float,
+    val bodySize: Float,
+    val titleDescent: Float,
+    val bodyDescent: Float,
+)
+
 data class HudScene(
     val buttons: List<HudButton>,
     val panels: List<HudRect>,
@@ -203,6 +214,53 @@ object Hud {
     fun cityTitle(cityName: String) = cityName
 
     fun uiScale(screenH: Float) = (screenH / 900f).coerceIn(0.9f, 1.35f)
+
+    const val YEAR_TITLE = "建安五年"
+    const val YEAR_SCENARIO = "官渡"
+    const val YEAR_TITLE_SIZE = 34f
+    const val YEAR_BODY_SIZE = 22f
+    const val YEAR_TITLE_DESCENT = 6f
+    const val YEAR_BODY_DESCENT = 4f
+    private const val YEAR_MARGIN = 16f
+    private const val YEAR_PAD_X = 16f
+    private const val YEAR_PAD_TOP = 12f
+    private const val YEAR_PAD_BOTTOM = 10f
+    private const val YEAR_LINE_GAP = 8f
+
+    /**
+     * 年号牌和两行字用同一套边距。字的上沿离屏幕顶、牌的上沿都留出空隙。
+     * showScenario 为真时写出「官渡」，并与年号左缘对齐。
+     */
+    fun yearHud(screenH: Float, showScenario: Boolean): YearHud {
+        val scale = uiScale(screenH)
+        val margin = YEAR_MARGIN * scale
+        val padX = YEAR_PAD_X * scale
+        val padTop = YEAR_PAD_TOP * scale
+        val padBottom = YEAR_PAD_BOTTOM * scale
+        val titleSize = YEAR_TITLE_SIZE * scale
+        val bodySize = YEAR_BODY_SIZE * scale
+        val titleDescent = YEAR_TITLE_DESCENT * scale
+        val bodyDescent = YEAR_BODY_DESCENT * scale
+        val lineGap = YEAR_LINE_GAP * scale
+        val plateTop = screenH - margin
+        val yearBaseline = plateTop - padTop - titleSize
+        val year = HudText(YEAR_TITLE, margin + padX, yearBaseline, titleSize * YEAR_TITLE.length)
+        val scenario = if (showScenario) {
+            val baseline = yearBaseline - titleDescent - lineGap - bodySize
+            HudText(YEAR_SCENARIO, year.x, baseline, bodySize * YEAR_SCENARIO.length)
+        } else {
+            null
+        }
+        val textBottom = if (scenario == null) {
+            yearBaseline - titleDescent
+        } else {
+            scenario.y - bodyDescent
+        }
+        val plateBottom = textBottom - padBottom
+        val plateW = padX * 2f + titleSize * YEAR_TITLE.length
+        val plate = HudRect(margin, plateBottom, plateW, plateTop - plateBottom)
+        return YearHud(plate, year, scenario, titleSize, bodySize, titleDescent, bodyDescent)
+    }
 
     fun buttonWidth(label: String, scale: Float) = (24f + label.length * 28f) * scale
 
