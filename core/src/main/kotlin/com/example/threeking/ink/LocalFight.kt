@@ -70,7 +70,15 @@ object LocalFight {
     }
 
     fun stillOpen(map: LocalBattleMap, state: FieldState): Boolean =
-        if (map.field) fighting(state) && !fieldSettled(state) else fighting(state)
+        if (map.field) fighting(state) && !fieldSettled(state) else fighting(state) && attackersHold(map, state)
+
+    fun attackersHold(map: LocalBattleMap, state: FieldState): Boolean {
+        if (map.field) return !fieldSettled(state)
+        val owner = state.holds[map.site.id]?.forceId
+        return state.bands.any { band ->
+            band.localQ != null && band.soldiers > 0 && !band.supply && band.forceId != owner
+        }
+    }
 
     fun fieldSettled(state: FieldState): Boolean {
         val live = state.bands.filter { it.localQ != null && it.soldiers > 0 && !it.supply }
@@ -135,11 +143,11 @@ object LocalFight {
         return state.say("这一格没有敌军。")
     }
 
-    fun ignite(state: FieldState, map: LocalBattleMap, bandId: String, q: Int, r: Int): FieldState {
+    fun ignite(state: FieldState, map: LocalBattleMap, bandId: String, q: Int, r: Int, byAi: Boolean = false): FieldState {
         val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
         if (band.localQ == null || band.localR == null) return state.say("这支部队不在小地图上。")
         if (band.supply) return state.say("后勤不能放计策。")
-        if (band.forceId != state.humanId) return state.say("只能指挥自己的部队。")
+        if (!byAi && band.forceId != state.humanId) return state.say("只能指挥自己的部队。")
         if (band.leaderId == null) return state.say("没有主将。")
         if (band.acted) return state.say("这支部队本回合已经交过手。")
         val cell = map.at(q, r) ?: return state.say("打不到这一格。")
@@ -224,11 +232,19 @@ object LocalFight {
 
     fun endTurn(state: FieldState, map: LocalBattleMap): FieldState {
         val burned = LocalFire.settle(state, map)
-        return burned.copy(
-            bands = burned.bands.map { band ->
+        val live = if (map.field) map else map.withWalls(burned.stocks[map.site.id]?.walls ?: map.wallHp)
+        val acted = LocalCourt.act(burned, live)
+        val ready = acted.copy(
+            bands = acted.bands.map { band ->
                 if (band.localQ == null) band else band.copy(moved = false, acted = false)
             },
         )
+        return finish(ready, live)
+    }
+
+    fun finish(state: FieldState, map: LocalBattleMap): FieldState {
+        if (stillOpen(map, state) || !fighting(state)) return state
+        return leave(state, map)
     }
 
     fun leave(state: FieldState, siteId: String): FieldState {

@@ -747,6 +747,7 @@ object FieldRules {
         current = current.copy(bands = current.bands.map { it.copy(moved = false, acted = false) })
         if (sites.isNotEmpty()) current = RoadMarch.advance(current, sites, atlas, paused)
         current = Court.act(current, atlas, links, sites)
+        if (sites.isNotEmpty() && !paused) current = LocalCourt.settleComputer(current, sites)
         current = current.copy(bands = current.bands.map { band ->
             if (band.drag == Drag.ONE || band.drag == Drag.STOP) band.copy(drag = Drag.NONE) else band
         })
