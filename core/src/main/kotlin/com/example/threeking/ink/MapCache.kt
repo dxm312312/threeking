@@ -49,13 +49,47 @@ object MapCache {
         val png = File(dir, PNG_NAME)
         val mark = File(dir, STAMP_NAME)
         if (!png.isFile || !mark.isFile) return false
+        if (pngEdge(png) != InkBake.SIZE) return false
         return mark.readText(Charsets.UTF_8).trim() == stamp
     }
 
     fun read(dir: File, stamp: String): Pixmap? {
         if (!ready(dir, stamp)) return null
         return try {
-            Pixmap(FileHandle(File(dir, PNG_NAME)))
+            val pixmap = Pixmap(FileHandle(File(dir, PNG_NAME)))
+            if (pixmap.width != InkBake.SIZE || pixmap.height != InkBake.SIZE) {
+                pixmap.dispose()
+                return null
+            }
+            pixmap
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** PNG 的 IHDR 边长。旧的 2048 缓存即使文件还在，也不能直接拿来用。 */
+    fun pngEdge(png: File): Int? {
+        if (!png.isFile || png.length() < 24L) return null
+        return try {
+            png.inputStream().use { input ->
+                val header = ByteArray(24)
+                if (input.read(header) < 24) return null
+                if (header[0] != 0x89.toByte() || header[1] != 'P'.code.toByte() ||
+                    header[2] != 'N'.code.toByte() || header[3] != 'G'.code.toByte()
+                ) {
+                    return null
+                }
+                val width = ((header[16].toInt() and 0xff) shl 24) or
+                    ((header[17].toInt() and 0xff) shl 16) or
+                    ((header[18].toInt() and 0xff) shl 8) or
+                    (header[19].toInt() and 0xff)
+                val height = ((header[20].toInt() and 0xff) shl 24) or
+                    ((header[21].toInt() and 0xff) shl 16) or
+                    ((header[22].toInt() and 0xff) shl 8) or
+                    (header[23].toInt() and 0xff)
+                if (width != height) return null
+                width
+            }
         } catch (_: Exception) {
             null
         }

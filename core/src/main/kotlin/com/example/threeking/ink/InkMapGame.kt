@@ -34,7 +34,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private lateinit var sites: List<Site>
     private lateinit var byId: Map<String, Site>
-    private lateinit var grid: HexGrid
+    private var grid: HexGrid? = null
+    private var localMap: LocalBattleMap? = null
+    private var keepCamX = 0.5f
+    private var keepCamY = 0.5f
+    private var keepCamZoom = 1f
     private lateinit var font: BitmapFont
     private lateinit var titleFont: BitmapFont
     private var mapTexture: Texture? = null
@@ -44,7 +48,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     private val portraitTextures = HashMap<String, Texture>()
     private var portraitOfficer: String? = null
 
-    private var showHex = false
     private var showRealm = true
     private var realm: CityRealm? = null
     private var selectedSite: Site? = null
@@ -146,11 +149,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         sites = SiteIO.parse(Gdx.files.internal("map/sites.json").readString("UTF-8"))
         byId = sites.associateBy { it.id }
         TerrainField.bindSites(sites)
-        grid = HexGrid()
-        atlas = HexAtlas(grid, sites)
-        realm = CityRealm(grid, sites)
+        realm = CityRealm(sites)
         loadFont()
-        Gdx.app.log("InkMap", "陆地格 ${grid.cells.size}")
+        Gdx.app.log("InkMap", NationalOverview.startupLog())
         battleDir = battleShotDirectory(args)
         xunDir = xunDirectory(args)
         if (battleDir != null || xunDir != null) shotDir = null
@@ -177,7 +178,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val worldH = 1.08f
         val worldW = worldH * width / height.toFloat()
         camera.setToOrtho(false, worldW, worldH)
-        if (framed) {
+        if (localMap != null) {
+            camera.position.set(0.5f, 0.5f, 0f)
+            camera.zoom = 1f
+        } else if (framed) {
             camera.position.set(keepX, keepY, 0f)
             camera.zoom = keepZoom
         } else {
@@ -299,10 +303,22 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.app.log("InkMap", "底图已贴上")
     }
 
+    private fun ensureCombatGrid(): HexGrid {
+        val existing = grid
+        if (existing != null) return existing
+        val created = HexGrid()
+        grid = created
+        if (atlas == null) atlas = HexAtlas(created, sites)
+        return created
+    }
+
+    private fun tiles(): HexGrid = grid ?: ensureCombatGrid()
+
     private fun openCampaign() {
         if (campaign != null) return
         try {
-            val front = FieldPlay.open(sites, grid)
+            val ground = ensureCombatGrid()
+            val front = FieldPlay.open(sites, ground)
             val picked = pendingForce
             campaign = if (picked == null) front.state else front.state.copy(humanId = picked)
             atlas = front.atlas
@@ -319,6 +335,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
         ScreenUtils.clear(0.93f, 0.90f, 0.82f, 1f)
         camera.update()
+        val local = localMap
+        if (local != null) {
+            drawLocal(local)
+            drawHud()
+            return
+        }
         batch.projectionMatrix = camera.combined
         val map = mapTexture
         batch.begin()
@@ -336,10 +358,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         if (showRealm) paintRealm()
         if (inPlay && reach.isNotEmpty()) {
+            val ground = tiles()
             shapes.color = Color(0.22f, 0.38f, 0.24f, 0.42f)
             for (hex in reach) {
-                val cell = grid.at(hex.q, hex.r) ?: continue
-                fillSquare(cell.x, worldY(cell.y), grid.size * 0.46f)
+                val cell = ground.at(hex.q, hex.r) ?: continue
+                fillSquare(cell.x, worldY(cell.y), ground.size * 0.46f)
             }
         }
         shapes.end()
@@ -360,57 +383,39 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         shapes.end()
         shapes.begin(ShapeRenderer.ShapeType.Line)
         Gdx.gl.glLineWidth(1f)
-        if (showHex) {
-            val hexAlpha = if (camera.zoom > 0.75f) 0.035f else 0.08f
-            shapes.color = Color(0.25f, 0.28f, 0.32f, hexAlpha)
-            for (cell in grid.cells) square(cell.x, worldY(cell.y), grid.size * 0.48f)
-        }
         val picked = selectedSite
-        val ground = atlas
-        if (ground != null) {
-            Gdx.gl.glLineWidth(1.8f)
-            for (site in sites) {
-                if (site.id == picked?.id) continue
-                val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
-                shapes.color = Color(tint.r * 0.45f, tint.g * 0.45f, tint.b * 0.45f, 0.9f)
-                for (spot in ground.footprint(site.id)) {
-                    val cell = grid.at(spot.q, spot.r) ?: continue
-                    square(cell.x, worldY(cell.y), grid.size * 0.48f)
-                }
-            }
-        }
-        if (picked != null && ground != null) {
+        if (picked != null) {
             Gdx.gl.glLineWidth(2.8f)
             shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
-            for (spot in ground.footprint(picked.id)) {
-                val cell = grid.at(spot.q, spot.r) ?: continue
-                square(cell.x, worldY(cell.y), grid.size * 0.48f)
-            }
+            val mark = NationalOverview.MARK
+            square(picked.x, worldY(picked.y), mark * 1.15f)
         }
         if (inPlay) outlineArmy()
         Gdx.gl.glLineWidth(1f)
         if (inPlay && preview.size >= 2) {
+            val ground = tiles()
             shapes.color = Color(0.18f, 0.38f, 0.52f, 0.92f)
             for (i in 0 until preview.size - 1) {
-                val from = grid.at(preview[i].q, preview[i].r) ?: continue
-                val to = grid.at(preview[i + 1].q, preview[i + 1].r) ?: continue
+                val from = ground.at(preview[i].q, preview[i].r) ?: continue
+                val to = ground.at(preview[i + 1].q, preview[i + 1].r) ?: continue
                 shapes.line(from.x, worldY(from.y), to.x, worldY(to.y))
             }
         }
         if (inPlay && path.size >= 2) {
+            val ground = tiles()
             shapes.color = Color(0.55f, 0.12f, 0.08f, 0.95f)
             for (i in 0 until path.size - 1) {
-                val from = grid.at(path[i].q, path[i].r) ?: continue
-                val to = grid.at(path[i + 1].q, path[i + 1].r) ?: continue
+                val from = ground.at(path[i].q, path[i].r) ?: continue
+                val to = ground.at(path[i + 1].q, path[i + 1].r) ?: continue
                 shapes.line(from.x, worldY(from.y), to.x, worldY(to.y))
             }
         }
         val ghostHex = ghost
         if (inPlay && ghostHex != null) {
-            val cell = grid.at(ghostHex.q, ghostHex.r)
+            val cell = tiles().at(ghostHex.q, ghostHex.r)
             if (cell != null) {
                 shapes.color = Color(0.45f, 0.16f, 0.12f, 0.9f)
-                square(cell.x, worldY(cell.y), grid.size * 0.42f)
+                square(cell.x, worldY(cell.y), tiles().size * 0.42f)
             }
         }
         shapes.end()
@@ -467,6 +472,12 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (year.scenario != null) {
             font.data.setScale(scene.scale)
             font.draw(batch, year.scenario.text, year.scenario.x, year.scenario.y)
+            font.data.setScale(1f)
+        }
+        val local = localMap
+        if (local != null) {
+            font.data.setScale(scene.scale)
+            font.draw(batch, local.site.name, year.year.x, year.plate.y - 8f * scene.scale)
             font.data.setScale(1f)
         }
         if (scene.inPlay) drawBattleText()
@@ -541,15 +552,24 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     /** 关隘铺原来的山口城门图，按原图比例落在格子上。 */
-    private fun passWidth(): Float = grid.size * 1.36f
+    private fun passWidth(): Float = NationalOverview.MARK * 1.36f
+
+    private fun siteDrawAt(site: Site): Pair<Float, Float> {
+        val ground = atlas
+        val board = grid
+        if (ground != null && board != null) {
+            val center = ground.hexOf(site.id)
+            val cell = center?.let { board.at(it.q, it.r) }
+            if (cell != null) return cell.x to cell.y
+        }
+        return site.x to site.y
+    }
 
     private fun paintPasses() {
-        val ground = atlas ?: return
         val aspect = passTexture.height / passTexture.width.toFloat()
         for (site in sites) {
             if (site.kind != SiteKind.PASS) continue
-            val center = ground.hexOf(site.id) ?: continue
-            val cell = grid.at(center.q, center.r) ?: continue
+            val at = siteDrawAt(site)
             val width = passWidth()
             val height = width * aspect
             val stock = campaign?.stocks?.get(site.id)
@@ -557,7 +577,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val hp = stock?.walls?.firstOrNull() ?: max
             val drawW = if (hp > 0) width else width * 0.72f
             val drawH = if (hp > 0) height else height * 0.72f
-            batch.draw(passTexture, cell.x - drawW / 2f, worldY(cell.y) - drawH / 2f, drawW, drawH)
+            batch.draw(passTexture, at.first - drawW / 2f, worldY(at.second) - drawH / 2f, drawW, drawH)
         }
         batch.color = Color.WHITE
     }
@@ -578,8 +598,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             var sy = 0f
             var n = 0
             for (face in group) {
-                val cell = grid.at(face.q, face.r) ?: continue
-                val half = grid.size * 0.5f
+                val cell = tiles().at(face.q, face.r) ?: continue
+                val half = tiles().size * 0.5f
                 val point = when (face.edge) {
                     0 -> cell.x + half to cell.y
                     1 -> cell.x to cell.y + half
@@ -616,13 +636,11 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun paintSites() {
-        val ground = atlas ?: return
         for (site in sites) {
             val tint = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
-            val center = ground.hexOf(site.id) ?: continue
-            val cell = grid.at(center.q, center.r) ?: continue
             if (site.kind == SiteKind.CITY || site.kind == SiteKind.PASS) continue
-            drawSiteIcon(site.kind, cell.x, worldY(cell.y), grid.size, tint)
+            val at = siteDrawAt(site)
+            drawSiteIcon(site.kind, at.first, worldY(at.second), NationalOverview.MARK, tint)
         }
     }
 
@@ -630,9 +648,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val state = campaign ?: return
         for (band in state.bands) {
             if (!band.inside || !bandVisible(band)) continue
-            val cell = grid.at(band.q, band.r) ?: continue
+            val cell = tiles().at(band.q, band.r) ?: continue
             val tint = forceColor(band.forceId)
-            MapMarks.garrison(shapes, cell.x, worldY(cell.y), grid.size * 0.42f, tint)
+            MapMarks.garrison(shapes, cell.x, worldY(cell.y), tiles().size * 0.42f, tint)
         }
     }
 
@@ -642,14 +660,14 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         if (!bandVisible(band)) return
         val at = bandDrawAt(band) ?: return
         shapes.color = Color(0.97f, 0.93f, 0.78f, 0.98f)
-        square(at.first, at.second, grid.size * 0.48f)
+        square(at.first, at.second, tiles().size * 0.48f)
     }
 
     /** 出征是一队俯视兵牌，后勤是一队俯视粮车。个数都按兵力每满 1000 一个，同格排开。 */
     private fun paintFieldBands() {
         val state = campaign ?: return
-        val slot = grid.size * 0.16f
-        val pitch = grid.size * 0.175f
+        val slot = tiles().size * 0.16f
+        val pitch = tiles().size * 0.175f
         for (band in state.bands) {
             if (band.inside || !bandVisible(band)) continue
             val supply = band.supply
@@ -662,7 +680,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val totalW = (maxCol - minCol) * pitch + slot
             val totalH = maxRow * pitch + slot
             val left = at.first - totalW / 2f
-            val top = at.second + grid.size * 0.08f + totalH / 2f
+            val top = at.second + tiles().size * 0.08f + totalH / 2f
             val tint = forceColor(band.forceId)
             for ((col, row) in spots) {
                 val x = left + (col - minCol) * pitch + slot / 2f
@@ -715,7 +733,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val from = before[band.id] ?: continue
             val to = Hex(band.q, band.r)
             if (from == to || band.inside) continue
-            startMarch(band.id, MarchPath.between(grid, from, to))
+            startMarch(band.id, MarchPath.between(tiles(), from, to))
         }
     }
 
@@ -727,7 +745,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun paintFlashes() {
         for (flash in flashes) {
-            val cell = grid.at(flash.q, flash.r) ?: continue
+            val cell = tiles().at(flash.q, flash.r) ?: continue
             val fade = flash.fade(fxClock)
             shapes.color = when (flash.kind) {
                 FlashKind.HIT -> Color(0.55f, 0.16f, 0.12f, 0.55f * fade)
@@ -735,16 +753,16 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 FlashKind.FLOOD -> Color(0.22f, 0.42f, 0.62f, 0.55f * fade)
                 FlashKind.NIGHT -> Color(0.10f, 0.10f, 0.14f, 0.55f * fade)
             }
-            fillSquare(cell.x, worldY(cell.y), grid.size * 0.46f)
+            fillSquare(cell.x, worldY(cell.y), tiles().size * 0.46f)
         }
     }
 
     private fun drawFloatNotes() {
         font.data.setScale(0.9f)
         for (note in notes) {
-            val cell = grid.at(note.q, note.r) ?: continue
+            val cell = tiles().at(note.q, note.r) ?: continue
             val rise = note.rise(fxClock)
-            val screen = projectWorld(cell.x, worldY(cell.y) + grid.size * (0.2f + rise * 0.35f))
+            val screen = projectWorld(cell.x, worldY(cell.y) + tiles().size * (0.2f + rise * 0.35f))
             font.color = Color(0.42f, 0.12f, 0.10f, 1f - rise * 0.35f)
             layout.setText(font, note.text)
             font.draw(batch, note.text, screen.x - layout.width / 2f, screen.y)
@@ -757,24 +775,24 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val march = marches[band.id]
         if (!skipFx() && march != null && !march.done(fxClock)) {
             return march.at(fxClock) { hex ->
-                val cell = grid.at(hex.q, hex.r) ?: return@at null
+                val cell = tiles().at(hex.q, hex.r) ?: return@at null
                 cell.x to worldY(cell.y)
             }
         }
-        val cell = grid.at(band.q, band.r) ?: return null
+        val cell = tiles().at(band.q, band.r) ?: return null
         return cell.x to worldY(cell.y)
     }
 
     /** 运粮车本身不着势力色，格左下角竖一面小旗，和出征的着色小人分开。 */
     private fun paintSupplyFlags() {
         val state = campaign ?: return
-        val flagW = grid.size * 0.10f
-        val flagH = grid.size * 0.16f
+        val flagW = tiles().size * 0.10f
+        val flagH = tiles().size * 0.16f
         for (band in state.bands) {
             if (!band.supply || band.inside || !bandVisible(band)) continue
             val at = bandDrawAt(band) ?: continue
             shapes.color = forceColor(band.forceId)
-            shapes.rect(at.first - grid.size * 0.42f, at.second - grid.size * 0.42f, flagW, flagH)
+            shapes.rect(at.first - tiles().size * 0.42f, at.second - tiles().size * 0.42f, flagW, flagH)
         }
     }
 
@@ -790,20 +808,18 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     /** 大城铺开占地，普通城同一座城图，只是更小。城墙画在图里，不再在外面另贴。 */
-    private fun cityWidth(site: Site): Float = grid.size * if (site.tier <= 1) 2.55f else 1.7f
+    private fun cityWidth(site: Site): Float = NationalOverview.MARK * if (site.tier <= 1) 2.55f else 1.7f
 
     private fun paintCityMarks() {
-        val ground = atlas ?: return
         val aspect = cityTexture.height / cityTexture.width.toFloat()
         for (site in sites) {
             if (site.kind != SiteKind.CITY) continue
-            val center = ground.hexOf(site.id) ?: continue
-            val cell = grid.at(center.q, center.r) ?: continue
+            val at = siteDrawAt(site)
             val width = cityWidth(site)
             val height = width * aspect
             val wear = cityWear(site)
             batch.color = Color(1f, 1f - 0.22f * wear, 1f - 0.30f * wear, 1f)
-            batch.draw(cityTexture, cell.x - width / 2f, worldY(cell.y) - height / 2f, width, height)
+            batch.draw(cityTexture, at.first - width / 2f, worldY(at.second) - height / 2f, width, height)
         }
         batch.color = Color.WHITE
     }
@@ -816,19 +832,19 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun paintCityBanners() {
-        val ground = atlas ?: return
         for (site in sites) {
             if (site.kind != SiteKind.CITY && site.kind != SiteKind.PASS) continue
-            val center = ground.hexOf(site.id) ?: continue
-            val cell = grid.at(center.q, center.r) ?: continue
+            val at = siteDrawAt(site)
+            val cellX = at.first
+            val cellY = at.second
             val width = if (site.kind == SiteKind.CITY) cityWidth(site) else passWidth()
             val height = width * if (site.kind == SiteKind.CITY) {
                 cityTexture.height / cityTexture.width.toFloat()
             } else {
                 passTexture.height / passTexture.width.toFloat()
             }
-            val cx = cell.x
-            val cy = worldY(cell.y)
+            val cx = cellX
+            val cy = worldY(cellY)
             shapes.color = forceColor(campaign?.holds?.get(site.id)?.forceId ?: site.startForce)
             val bw = width * 0.045f
             val bh = height * 0.16f
@@ -853,14 +869,22 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         return byId[siteId]?.startForce
     }
 
-    /** 地面铺一层很淡的势力色。无主近处不铺，境外灰地本来就不在格子里。 */
+    /** 地面铺一层很淡的势力色。按城关附近整块着色，无主近处不铺。 */
     private fun paintRealm() {
         val wash = realm ?: return
-        for (cell in grid.cells) {
-            val forceId = wash.forceAt(cell.q, cell.r, ::ownerOf) ?: continue
-            val tint = forceColor(forceId)
-            shapes.color = Color(tint.r, tint.g, tint.b, CityRealm.ALPHA)
-            fillSquare(cell.x, worldY(cell.y), grid.size * 0.50f)
+        val tiles = NationalOverview.WASH_TILES
+        val step = 1f / tiles
+        val half = step * 0.50f
+        for (iy in 0 until tiles) {
+            val y = (iy + 0.5f) * step
+            for (ix in 0 until tiles) {
+                val x = (ix + 0.5f) * step
+                if (!Geo.landAt(x, y) || Geo.neighborAt(x, y)) continue
+                val forceId = wash.forceAt(x, y, ::ownerOf) ?: continue
+                val tint = forceColor(forceId)
+                shapes.color = Color(tint.r, tint.g, tint.b, CityRealm.ALPHA)
+                fillSquare(x, worldY(y), half)
+            }
         }
     }
 
@@ -1038,7 +1062,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun tokenKind(button: HudButton): TokenKind {
         if (!button.enabled) return TokenKind.MUTED
-        if (button.id == "hex" || button.id == "ink" || button.id == "wash" || button.id == "seal") {
+        if (button.id == "ink" || button.id == "wash" || button.id == "seal") {
             if (buttonActive(button)) return TokenKind.INK
         }
         if (buttonActive(button)) return TokenKind.LACQUER
@@ -1233,7 +1257,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
     private fun drawTroopTags() {
         val state = campaign ?: return
-        val cellPx = grid.size * Gdx.graphics.width / (camera.viewportWidth * camera.zoom.coerceAtLeast(0.01f))
+        val cellPx = tiles().size * Gdx.graphics.width / (camera.viewportWidth * camera.zoom.coerceAtLeast(0.01f))
         font.data.setScale((cellPx / 160f).coerceIn(0.45f, 0.8f))
         font.color = Color(0.12f, 0.09f, 0.07f, 1f)
         for (token in state.bands) {
@@ -1242,7 +1266,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val at = bandDrawAt(token) ?: continue
             val label = if (token.supply) "后勤" else officerName(state, token)
             layout.setText(font, label)
-            val screen = projectWorld(at.first + grid.size * 0.44f, at.second + grid.size * 0.44f)
+            val screen = projectWorld(at.first + tiles().size * 0.44f, at.second + tiles().size * 0.44f)
             val x = screen.x
             val y = screen.y
             font.draw(batch, label, x - layout.width, y + layout.height)
@@ -1262,7 +1286,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         ghost = frame.ghost
         reach = frame.reach
         caption = frame.caption
-        val cell = grid.at(frame.focus.q, frame.focus.r)
+        val cell = tiles().at(frame.focus.q, frame.focus.r)
         if (cell != null) {
             camera.position.set(cell.x, worldY(cell.y), 0f)
             camera.zoom = 0.28f
@@ -1296,7 +1320,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val band = state.bands.find { it.id == selectedBandId && it.forceId == state.humanId } ?: return
         cursor.set(screenX.toFloat(), screenY.toFloat(), 0f)
         camera.unproject(cursor)
-        val cell = grid.atWorld(cursor.x, 1f - cursor.y) ?: return
+        val cell = tiles().atWorld(cursor.x, 1f - cursor.y) ?: return
         val dest = Hex(cell.q, cell.r)
         if (dest !in reach) return
         val route = FieldRules.route(state, band, dest, map) ?: return
@@ -1316,7 +1340,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun lookAtHex(hex: Hex) {
-        val cell = grid.at(hex.q, hex.r) ?: return
+        val cell = tiles().at(hex.q, hex.r) ?: return
         camera.position.set(cell.x, worldY(cell.y), 0f)
         camera.zoom = cityZoom
         clampCamera()
@@ -1331,10 +1355,10 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         for (band in state.bands) {
             if (band.inside) continue
             if (!band.supply && band.soldiers <= 0) continue
-            val cell = grid.at(band.q, band.r) ?: continue
+            val cell = tiles().at(band.q, band.r) ?: continue
             val (cx, cy) = screenOf(cell.x, cell.y)
-            val (rx, _) = screenOf(cell.x + grid.size * 0.5f, cell.y)
-            val (_, uy) = screenOf(cell.x, cell.y - grid.size * 0.5f)
+            val (rx, _) = screenOf(cell.x + tiles().size * 0.5f, cell.y)
+            val (_, uy) = screenOf(cell.x, cell.y - tiles().size * 0.5f)
             val halfX = kotlin.math.abs(rx - cx)
             val halfY = kotlin.math.abs(uy - cy)
             val dx = screenX - cx
@@ -1387,7 +1411,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         val beforeLog = state.log
         campaign = FieldRules.move(state, selected.id, cell.q, cell.r, map)
         hearBattle(beforeLog)
-        val walked = MarchPath.between(grid, from, Hex(cell.q, cell.r))
+        val walked = MarchPath.between(tiles(), from, Hex(cell.q, cell.r))
         path = walked
         ghost = from
         startMarch(selected.id, walked)
@@ -1937,6 +1961,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             if (screenX.toFloat() in panel.x..panel.x + panel.w && yUp.toFloat() in panel.y..panel.y + panel.h) return
         }
         if (holdingInput()) return
+        if (localMap != null) return
         finishFx()
         if (playBattle) {
             val token = bandAt(screenX, screenY)
@@ -1949,17 +1974,25 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         camera.unproject(cursor)
         val dataX = cursor.x
         val dataY = 1f - cursor.y
-        val cell = grid.atWorld(dataX, dataY)
+        val board = grid
+        val cell = board?.atWorld(dataX, dataY)
         val ground = atlas
-        val fromHex = if (ground == null) {
-            cell?.let { spot -> atlas?.siteAt(spot.q, spot.r)?.let { byId[it] } }
-        } else {
+        val fromHex = if (board != null && ground != null) {
             SitePick.at(
                 dataX,
                 dataY,
                 sites,
                 ground,
-                grid,
+                board,
+                MapMarks.CITY_ASPECT,
+                MapMarks.PASS_ASPECT,
+            )
+        } else {
+            SitePick.overviewAt(
+                dataX,
+                dataY,
+                sites,
+                NationalOverview.MARK,
                 MapMarks.CITY_ASPECT,
                 MapMarks.PASS_ASPECT,
             )
@@ -1968,7 +2001,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             val state = campaign
             val selected = state?.bands?.find { it.id == selectedBandId && it.forceId == state.humanId }
             val enemyCity = state?.holds?.get(fromHex.id)?.forceId?.let { Diplomacy.canFight(state, state.humanId, it) } == true
-            val cityHex = cell ?: ground?.hexOf(fromHex.id)?.let { grid.at(it.q, it.r) }
+            val cityHex = cell ?: ground?.hexOf(fromHex.id)?.let { board?.at(it.q, it.r) }
             if (nextScheme != null && selected != null && enemyCity && cityHex != null &&
                 FieldRules.hexDist(selected.q, selected.r, cityHex.q, cityHex.r) <= attackRange(selected)
             ) {
@@ -2011,13 +2044,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         inspected = false
         commandOpen = false
         refreshReach()
-        selectedTerrain = cell?.terrain ?: TerrainField.terrainAt(dataX, dataY)
-        terrainPoint = when {
-            Geo.neighborAt(dataX, dataY) -> "境外之地"
-            selectedTerrain == Terrain.SEA -> "图外是海"
-            else -> "这一格没有城关"
-        }
-        hasPick = true
+        selectedTerrain = Terrain.PLAIN
+        terrainPoint = ""
+        hasPick = NationalOverview.showsTerrainOnEmptyClick()
     }
 
     private fun press(id: String) {
@@ -2090,8 +2119,9 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
                 logSeason = BattleLog.nextSeason(logSeason, battleNotes.map { it.season })
                 logScroll = 0
             }
-            "hex" -> showHex = !showHex
             CityRealm.BUTTON -> showRealm = !showRealm
+            LocalBattleMap.OPEN -> selectedSite?.let { openLocal(it) }
+            LocalBattleMap.LEAVE -> leaveLocal()
             "reset" -> {
                 val site = pendingForce?.let { Opening.seat(it) }?.let { byId[it.siteId] }
                 if (site != null) lookAt(site)
@@ -2166,7 +2196,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         cityMenu = null
         wagonPick = WagonPick.NONE
         closeCityOrder()
-        pickSite(site, grid.atWorld(site.x, site.y)?.terrain ?: Terrain.PLAIN)
+        pickSite(site, grid?.atWorld(site.x, site.y)?.terrain ?: TerrainField.terrainAt(site.x, site.y))
         lookAt(site)
         layoutButtons()
         Gdx.app.log("InkMap", "对准 ${site.name}")
@@ -2180,7 +2210,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun buttonActive(button: HudButton): Boolean = when {
-        button.id == "hex" -> showHex
         button.id == CityRealm.BUTTON -> showRealm
         button.id == pendingCity -> true
         button.id.startsWith("officer-") -> {
@@ -2372,7 +2401,58 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             bakeFailed = bakeFailed,
             outcome = if (playBattle && !awaitingForce) campaign?.let { Verdict.of(it) } ?: Outcome.OPEN else Outcome.OPEN,
             briefing = briefing,
+            localOpen = localMap != null,
+            canOpenLocal = localMap == null && selectedSite != null,
+            localTitle = localMap?.site?.name,
         )
+    }
+
+    private fun openLocal(site: Site) {
+        keepCamX = camera.position.x
+        keepCamY = camera.position.y
+        keepCamZoom = camera.zoom
+        localMap = LocalBattleMap.generate(site, sites)
+        camera.position.set(0.5f, 0.5f, 0f)
+        camera.zoom = 1f
+        camera.update()
+        layoutButtons()
+    }
+
+    private fun leaveLocal() {
+        localMap = null
+        camera.position.set(keepCamX, keepCamY, 0f)
+        camera.zoom = keepCamZoom
+        clampCamera()
+        camera.update()
+        layoutButtons()
+    }
+
+    private fun drawLocal(map: LocalBattleMap) {
+        val cell = 1f / LocalBattleMap.SIZE
+        shapes.projectionMatrix = camera.combined
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        for (spot in map.cells) {
+            val (x, y) = LocalBattleMap.worldOf(spot.q, spot.r)
+            val rgb = when (spot.mark) {
+                LocalMark.WALL -> LocalMapPaint.wallRgb()
+                LocalMark.CITY, LocalMark.GATE -> LocalMapPaint.cityRgb()
+                LocalMark.DOCK -> LocalMapPaint.dockRgb()
+                LocalMark.GROUND -> LocalMapPaint.terrainRgb(spot.terrain)
+            }
+            shapes.color = Color(rgb.first, rgb.second, rgb.third, 1f)
+            fillSquare(x, worldY(y), cell * 0.50f)
+        }
+        shapes.end()
+        shapes.begin(ShapeRenderer.ShapeType.Line)
+        Gdx.gl.glLineWidth(1f)
+        shapes.color = Color(0.25f, 0.28f, 0.32f, 0.55f)
+        for (spot in map.cells) {
+            val (x, y) = LocalBattleMap.worldOf(spot.q, spot.r)
+            square(x, worldY(y), cell * 0.48f)
+        }
+        shapes.end()
     }
 
     private fun pactFacts(state: FieldState): List<String> {
@@ -2538,7 +2618,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun miniSlot(): HudRect? {
-        if (!scene.inPlay || !mapReady()) return null
+        if (localMap != null || !scene.inPlay || !mapReady()) return null
         return MiniMap.slot(
             Gdx.graphics.width.toFloat(),
             Gdx.graphics.height.toFloat(),
@@ -2655,7 +2735,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
     }
 
     private fun applyShot(shot: Shot) {
-        showHex = shot.hex
         camera.position.set(shot.cx, shot.cy, 0f)
         camera.zoom = shot.zoom
         clampCamera()
@@ -2666,7 +2745,7 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         } else {
             val site = byId.getValue(shot.siteId)
             selectedSite = site
-            selectedTerrain = grid.atWorld(site.x, site.y)?.terrain ?: Terrain.PLAIN
+            selectedTerrain = grid?.atWorld(site.x, site.y)?.terrain ?: TerrainField.terrainAt(site.x, site.y)
             terrainPoint = ""
             hasPick = true
         }
@@ -2785,7 +2864,6 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
 
         override fun keyDown(keycode: Int): Boolean {
             when (keycode) {
-                Input.Keys.H -> if (!briefing) showHex = !showHex
                 Input.Keys.R -> if (!briefing) press("reset")
                 Input.Keys.ESCAPE -> if (briefing) press("brief-close")
                 Input.Keys.ENTER -> if (playBattle && !briefing) press("turn")

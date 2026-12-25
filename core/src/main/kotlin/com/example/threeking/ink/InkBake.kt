@@ -19,7 +19,7 @@ enum class InkStyle(val title: String) {
  * 谁的地由离最近的城关港决定。底图本身不染势力色，对局里另铺一层很淡的领地色。
  */
 object InkBake {
-    const val SIZE = 2048
+    const val SIZE = NationalOverview.BAKE_SIZE
 
     fun texture(style: InkStyle, sites: List<Site>): Texture {
         val pixmap = pixmap(style, sites)

@@ -51,6 +51,23 @@ class SitePickTest {
         )
     }
 
+    @Test
+    fun overviewClicksHitCitiesWithoutCombatCells() {
+        val sites = SiteIO.parse(File("assets/map/sites.json").readText(Charsets.UTF_8))
+        TerrainField.bindSites(sites)
+        for (site in sites) {
+            val picked = SitePick.overviewAt(
+                site.x,
+                site.y,
+                sites,
+                NationalOverview.MARK,
+                cityAspect,
+                passAspect,
+            )
+            assertEquals(site.name, site.id, picked?.id)
+        }
+    }
+
     private fun pick(
         x: Float,
         y: Float,

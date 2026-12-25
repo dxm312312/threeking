@@ -48,6 +48,45 @@ object SitePick {
         return best ?: hexSite
     }
 
+    /** 全国概览按城关记号来点，不经过作战格。 */
+    fun overviewAt(
+        dataX: Float,
+        dataY: Float,
+        sites: List<Site>,
+        mark: Float,
+        cityAspect: Float,
+        passAspect: Float,
+    ): Site? {
+        var best: Site? = null
+        var bestD = Float.MAX_VALUE
+        for (site in sites) {
+            if (!overviewCovers(site, dataX, dataY, mark, cityAspect, passAspect)) continue
+            val distance = hypot(dataX - site.x, dataY - site.y)
+            if (distance < bestD) {
+                best = site
+                bestD = distance
+            }
+        }
+        return best
+    }
+
+    fun overviewCovers(
+        site: Site,
+        dataX: Float,
+        dataY: Float,
+        mark: Float,
+        cityAspect: Float,
+        passAspect: Float,
+    ): Boolean {
+        val (width, height) = spriteSize(site, mark, cityAspect, passAspect)
+        val pad = mark * 0.08f
+        val label = mark * 0.42f
+        val halfW = width / 2f + pad
+        val top = site.y - height / 2f - label
+        val bottom = site.y + height / 2f + pad
+        return dataX >= site.x - halfW && dataX <= site.x + halfW && dataY >= top && dataY <= bottom
+    }
+
     fun covers(
         site: Site,
         dataX: Float,

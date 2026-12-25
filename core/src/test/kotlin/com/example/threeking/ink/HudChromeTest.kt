@@ -65,7 +65,7 @@ class HudChromeTest {
         assertTrue(turn.x < end.x)
         val hint = scene.hint!!.text
         assertEquals(Hud.playHint(), hint)
-        assertEquals("点城或部队，再点命令。", hint)
+        assertEquals("点城或路上的部队，再点命令。", hint)
         assertFalse(hint.contains("先点内政、人才或军事"))
         assertEquals("襄阳", scene.cityTitle!!.text)
         assertNoOverlap(scene.buttons)

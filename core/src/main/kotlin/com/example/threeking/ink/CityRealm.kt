@@ -1,24 +1,15 @@
 package com.example.threeking.ink
 
 /**
- * 城关领地。每格归离它最近的城、关或港。
- * 无主的近处不着色。境外灰地不在格子里，保持灰色。
+ * 城关领地。全国概览按点离最近的城、关或港着色，不再按作战格铺。
+ * 无主的近处不着色。境外灰地保持灰色。
  * 这和战斗里部队周围的势力范围不是同一件事。
  */
-class CityRealm(grid: HexGrid, sites: List<Site>) {
-    private val nearest = HashMap<Long, String>()
+class CityRealm(private val sites: List<Site>) {
+    fun siteAt(x: Float, y: Float): String? = nearestSite(x, y, sites)?.id
 
-    init {
-        for (cell in grid.cells) {
-            val site = nearestSite(cell.x, cell.y, sites) ?: continue
-            nearest[key(cell.q, cell.r)] = site.id
-        }
-    }
-
-    fun siteAt(q: Int, r: Int): String? = nearest[key(q, r)]
-
-    fun forceAt(q: Int, r: Int, ownerOf: (String) -> String?): String? {
-        val siteId = siteAt(q, r) ?: return null
+    fun forceAt(x: Float, y: Float, ownerOf: (String) -> String?): String? {
+        val siteId = siteAt(x, y) ?: return null
         return ownerOf(siteId)
     }
 
@@ -42,6 +33,4 @@ class CityRealm(grid: HexGrid, sites: List<Site>) {
             return best
         }
     }
-
-    private fun key(q: Int, r: Int): Long = q.toLong() shl 32 or (r.toLong() and 0xffffffffL)
 }
