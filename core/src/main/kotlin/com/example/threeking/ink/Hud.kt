@@ -149,7 +149,7 @@ object Hud {
             "menu-battle",
             "战斗",
             listOf(
-                "name" to "点名",
+                "strike" to "攻击",
                 "charge" to "冲锋",
                 "siege" to "围攻",
                 "sway" to "劝降",
@@ -212,7 +212,7 @@ object Hud {
 
     fun localHint() = "这张小地图只看城、墙和地形。点撤回全国图回去。"
 
-    fun localFightHint() = "点自己的部队，再点移动或攻击。点攻击后再点部队或城墙。"
+    fun localFightHint() = AttackPick.HINT
 
     fun localTurnLabel() = "结束本场"
 
@@ -308,6 +308,9 @@ object Hud {
         append(localTurnLabel())
         append("移动")
         append("攻击")
+        append(LocalFight.FIRE_LABEL)
+        append(LocalFight.SCHEME_LABEL)
+        append(LocalFight.FIRE_HINT)
         append(LocalBattleMap.LEAVE_LABEL)
         append(LocalFight.NEED_WALL)
         append("结束回合")
@@ -366,6 +369,7 @@ object Hud {
         canOpenLocal: Boolean = false,
         localTitle: String? = null,
         localFight: Boolean = false,
+        localSchemeOpen: Boolean = false,
     ): HudScene {
         if (awaitingMap || bakeFailed) return bakeWait(screenW, screenH, bakeFailed)
         if (awaitingForce) return forcePicker(screenW, screenH, seats)
@@ -378,12 +382,19 @@ object Hud {
         val panels = ArrayList<HudRect>()
         if (localOpen) {
             val commands = if (localFight) {
-                listOf(
+                val base = mutableListOf(
                     LocalFight.MOVE to "移动",
                     LocalFight.ATTACK to "攻击",
+                    LocalFight.FIRE to LocalFight.FIRE_LABEL,
+                    LocalFight.SCHEME to LocalFight.SCHEME_LABEL,
                     LocalFight.END to localTurnLabel(),
                     LocalBattleMap.LEAVE to LocalBattleMap.LEAVE_LABEL,
                 )
+                if (localSchemeOpen) {
+                    val tricks = schemeButtons ?: Scheme.entries.map { SchemeButton(it.id, it.label) }
+                    base.addAll(tricks.map { it.id to it.label })
+                }
+                base
             } else {
                 listOf(LocalBattleMap.LEAVE to LocalBattleMap.LEAVE_LABEL)
             }

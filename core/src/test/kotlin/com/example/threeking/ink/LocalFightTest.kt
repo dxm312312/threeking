@@ -33,7 +33,7 @@ class LocalFightTest {
     }
 
     @Test
-    fun localAttackCutsEnemySoldiersAndKeepsNamedStrike() {
+    fun localAttackCutsEnemySoldiers() {
         val fight = siege("xiaopei")
         val foe = fight.state.bands.first { it.inside && it.siteId == "xiaopei" && it.soldiers > 0 }
         val army = fight.state.bands.first { it.id == fight.armyId }
@@ -45,7 +45,7 @@ class LocalFightTest {
         val hit = LocalFight.strike(placed, fight.map.withWalls(placed.stocks.getValue("xiaopei").walls), army.id, foe.localQ!!, foe.localR!!, named)
         val left = hit.bands.find { it.id == foe.id }?.soldiers ?: 0
         assertTrue(left < before)
-        assertTrue(hit.log.any { it.startsWith("点名") })
+        assertTrue(hit.log.any { it.startsWith("减兵") })
         assertTrue(hit.bands.first { it.id == army.id }.acted)
         assertEquals("liu", hit.holds.getValue("xiaopei").forceId)
     }
@@ -72,6 +72,7 @@ class LocalFightTest {
         )
         assertTrue(scene.buttons.any { it.id == LocalFight.MOVE && it.label == "移动" })
         assertTrue(scene.buttons.any { it.id == LocalFight.ATTACK && it.label == "攻击" })
+        assertTrue(scene.buttons.any { it.id == LocalFight.FIRE && it.label == LocalFight.FIRE_LABEL })
         assertTrue(scene.buttons.any { it.id == LocalBattleMap.LEAVE && it.label == LocalBattleMap.LEAVE_LABEL })
         assertEquals("小沛攻城", scene.cityTitle!!.text)
         assertTrue(scene.hint!!.text.contains("攻击"))
@@ -140,7 +141,7 @@ class LocalFightTest {
         val struck = FieldRules.strike(people, "self", 1, 0, "yan", atlas)
         val left = struck.bands.find { it.id == "foe" }?.soldiers
         if (left != null) assertTrue(left < 800)
-        assertTrue(struck.log.any { it.startsWith("点名颜良") })
+        assertTrue(struck.log.any { it.startsWith("减兵") })
 
         val bow = band("bow", "cao", 0, 0, TroopKind.BOW, soldiers = 1000, leader = "cao")
         val far = band("far", "yuan", 2, 0, TroopKind.SPEAR, soldiers = 8000, leader = "yan")
@@ -164,7 +165,7 @@ class LocalFightTest {
         val moved = LocalFight.move(fight.state, fight.map, army.id, dest.q, dest.r)
         assertTrue(moved.bands.first { it.id == army.id }.moved)
         val season = moved.season
-        val next = LocalFight.endTurn(moved)
+        val next = LocalFight.endTurn(moved, fight.map)
         assertEquals(season, next.season)
         assertFalse(next.bands.first { it.id == army.id }.moved)
         assertFalse(next.bands.first { it.id == army.id }.acted)

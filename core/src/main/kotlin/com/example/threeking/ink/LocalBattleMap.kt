@@ -200,4 +200,5 @@ object LocalMapPaint {
     fun cityRgb() = Triple(0.62f, 0.48f, 0.28f)
     fun wallRgb() = Triple(0.38f, 0.28f, 0.18f)
     fun dockRgb() = Triple(0.46f, 0.40f, 0.28f)
+    const val FIRE_TEXTURE = LocalFire.TEXTURE
 }

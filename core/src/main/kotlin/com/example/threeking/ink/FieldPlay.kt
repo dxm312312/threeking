@@ -95,6 +95,7 @@ object FieldPlay {
             "走不到这一格。这支部队本回合已经动过。这支部队本回合已经交过手。只能指挥自己的部队。" +
             "城里的部队要先出征。打不到这一格。气力不足。点名的人不在这支部队里。这一格没有敌军。" +
             "先拆墙。这支部队不在小地图上。这面墙已经破了。这一格没有城墙。撤回全国图。再点要去的格子。再点部队或城墙。" +
+            "放火再点要烧的格子。这一格有火。河海渡口不能烧。这一格不能烧。放火未成。站在火上城墙着火火灭了。" +
             "点名减兵两面夹击冲锋战死未死兵力耗尽被俘城外对杀不占城守军被打光城关易主仍在打" +
             "反击余这边出征城内没有留兵留下城里没有部队这不是自己的城城外没有空格先点一座自己的城下一击用" +
             "劝降他不从归入不能没有这个人回合结束仗还在沿格移动" +
@@ -197,7 +198,7 @@ object FieldPlay {
         val cityTaken = afterCity.holds.getValue("pingyuan").forceId == "cao" && last.holds.getValue("pingyuan").forceId == "cao"
         val yan = last.bands.any { !it.inside && it.leaderId == "yan_liang" && it.soldiers > 0 }
         val cao = last.bands.any { !it.inside && it.leaderId == "cao_cao" && it.soldiers > 0 }
-        val named = frames[1].state.log.any { "点名" in it && "颜良" in it }
+        val named = frames[1].state.log.any { "减兵" in it }
         val still = last.log.any { "城外仍在打" in it } && last.log.any { "不占城" in it }
         return cityTaken && yan && cao && named && still && frames[0].path.size >= 2
     }
@@ -231,7 +232,7 @@ object FieldPlay {
             listOf(dest, foeHex),
             null,
             emptySet(),
-            "点名颜良，城外交战",
+            "减兵，城外交战",
             dest,
         )
         var siege = fight.copy(

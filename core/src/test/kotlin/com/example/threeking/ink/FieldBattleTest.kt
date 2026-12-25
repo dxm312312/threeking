@@ -374,7 +374,7 @@ class FieldBattleTest {
             val left = next.bands.find { it.id == "foe" }?.soldiers
             if (left != null) assertTrue(left < 800)
             if (next.fighters.getValue("yan").alive) spared = true else died = true
-            assertTrue(next.log.any { it.startsWith("点名颜良") })
+            assertTrue(next.log.any { it.startsWith("减兵") })
         }
         assertTrue(died)
         assertTrue(spared)

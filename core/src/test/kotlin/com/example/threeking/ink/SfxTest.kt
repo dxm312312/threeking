@@ -34,7 +34,7 @@ class SfxTest {
 
     @Test
     fun fightAndCaptureComeFromBattleLines() {
-        assertEquals(listOf(Cue.STRIKE), Hear.cues(listOf("点名颜良，减兵 120。")))
+        assertEquals(listOf(Cue.STRIKE), Hear.cues(listOf("减兵 120。")))
         assertEquals(listOf(Cue.STRIKE), Hear.cues(listOf("火攻成功，减兵 80。")))
         assertEquals(listOf(Cue.STRIKE), Hear.cues(listOf("许昌从东面用了守城物资，减兵 40。")))
         assertEquals(listOf(Cue.CAPTURE), Hear.cues(listOf("许昌守军被打光，城关易主。")))

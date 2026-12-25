@@ -6,7 +6,7 @@ import kotlin.math.max
 /**
  * 第 2 期：部队在六角大地图上移动和交战。
  * 城池只有城里的兵被清光才易主。占城不收走城外的部队，也不把整场仗自动结算掉。
- * 每次交战都要点名一名武将，减对方的兵，并有概率战死；兵力耗尽的人被俘，可以劝降。
+ * 每次交战减对方的兵，对方主将有概率战死；兵力耗尽的人被俘，可以劝降。
  */
 data class Hex(val q: Int, val r: Int)
 
@@ -165,6 +165,8 @@ data class FieldState(
     val shipments: List<Shipment> = emptyList(),
     val pacts: List<Pact> = emptyList(),
     val techs: Map<String, Set<String>> = emptyMap(),
+    /** 小地图着火格。键是格子，值是还烧几旬。离开小地图后清空。 */
+    val fires: Map<Long, Int> = emptyMap(),
 )
 
 interface Atlas {
@@ -450,7 +452,9 @@ object FieldRules {
                 if (siege) return state.say("围攻不打后勤。")
                 return smashSupply(state, band, fieldTarget, atlas)
             }
-            if (fieldTarget.members().isNotEmpty() && officerId !in fieldTarget.members()) return state.say("点名的人不在这支部队里。")
+            if (fieldTarget.members().isNotEmpty() && officerId.isNotEmpty() && officerId !in fieldTarget.members()) {
+                return state.say("要打的人不在这支部队里。")
+            }
             val ready = strikeMates(state, band, fieldTarget.q, fieldTarget.r)
             if (siege && ready.isEmpty()) return state.say("旁边没有能一起打的部队。")
             val extras = if (siege) ready.take(Assault.MAX_MATES) else emptyList()
@@ -466,7 +470,9 @@ object FieldRules {
             val (taken, line) = takeSite(state.markActed(band.id), siteId, band.forceId, hold)
             return taken.say(line)
         }
-        if (garrison.members().isNotEmpty() && officerId !in garrison.members()) return state.say("点名的人不在这支部队里。")
+        if (garrison.members().isNotEmpty() && officerId.isNotEmpty() && officerId !in garrison.members()) {
+            return state.say("要打的人不在这支部队里。")
+        }
         val originQ = garrison.q
         val originR = garrison.r
         val placed = if (originQ == q && originR == r) garrison else garrison.copy(q = q, r = r)
@@ -760,7 +766,8 @@ object FieldRules {
         city: Boolean,
         extras: List<Band> = emptyList(),
     ): FieldState {
-        val named = state.fighters[officerId]
+        val namedId = officerId.ifBlank { foe.leaderId ?: foe.deputyIds.firstOrNull() ?: "" }
+        val named = state.fighters[namedId]
         val atkLeader = band.leaderId?.let { state.fighters[it] }
         val terrain = atlas.terrain(foe.q, foe.r) ?: Terrain.PLAIN
         val dist = hexDist(band.q, band.r, foe.q, foe.r)
@@ -780,14 +787,14 @@ object FieldRules {
         if (tactic == Tactic.CHARGE) current = current.edit(band.id) { it.copy(morale = it.morale - 20) }
         val atkName = sideName(current, band)
         val lines = ArrayList<String>()
-        if (named != null) lines += "点名${named.name}，减兵 $defLoss。" else lines += "减兵 $defLoss。"
+        lines += "减兵 $defLoss。"
         if (extras.isNotEmpty()) lines += "围攻，多了 ${extras.size} 支，伤害加 $bonus。"
         if (tactic == Tactic.CHARGE) lines += "冲锋。"
         val mood = Assault.HIT_MORALE + extras.size * Assault.MORALE
         current = current.edit(foe.id) { it.copy(soldiers = (it.soldiers - defLoss).coerceAtLeast(0), morale = (it.morale - mood).coerceAtLeast(0)) }
         current = current.edit(band.id) { it.copy(soldiers = (it.soldiers - atkLoss).coerceAtLeast(0)) }
-        val (afterDeath, died) = if (named != null && officerId in foe.members()) {
-            killRoll(current, officerId, defLoss, foe.soldiers, atkLeader?.war ?: 50, named.war)
+        val (afterDeath, died) = if (named != null && namedId in foe.members()) {
+            killRoll(current, namedId, defLoss, foe.soldiers, atkLeader?.war ?: 50, named.war)
         } else {
             current to false
         }
@@ -827,7 +834,7 @@ object FieldRules {
             val back = blow(
                 foeStill,
                 atkNow,
-                current.fighters[officerId],
+                current.fighters[namedId],
                 atkLeader,
                 atlas.terrain(atkNow.q, atkNow.r) ?: Terrain.PLAIN,
                 1,
@@ -1377,6 +1384,8 @@ object FieldRules {
         val blank = FieldState(emptyList(), emptyMap(), emptyMap(), emptyList(), "cao", rng)
         return blank.roll(mod).second
     }
+
+    fun nextRoll(state: FieldState, mod: Int = 100): Pair<FieldState, Int> = state.roll(mod)
 
     internal fun FieldState.roll(mod: Int): Pair<FieldState, Int> {
         var x = rng

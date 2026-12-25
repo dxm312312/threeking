@@ -131,7 +131,7 @@ class HudChromeTest {
         assertEquals("襄阳", city.cityTitle!!.text)
         assertTrue(city.lines.any { it.text.startsWith("守将") && it.text.contains("兵力") })
         assertTrue(city.lines.none { it.text.contains("统率") || it.text.contains("士气") })
-        assertTrue(city.buttons.none { it.id == "menu-battle" || it.id == "name" || it.id == "charge" || it.id == "sway" })
+        assertTrue(city.buttons.none { it.id == "menu-battle" || it.id == "strike" || it.id == "charge" || it.id == "sway" })
         val log = city.logSlot!!
         assertTrue(city.lines.all { it.y > log.y + log.h })
         assertTrue(city.cityTitle!!.y > log.y + log.h)
@@ -144,10 +144,10 @@ class HudChromeTest {
         val unit = play(1600f, 900f, null, "曹操", 2, unitTitle = "夏侯惇", info = listOf("兵力 3000", "士气 80", "统率 90", "位置 许昌"))
         assertEquals("夏侯惇", unit.cityTitle!!.text)
         assertEquals(listOf("战斗"), unit.buttons.filter { it.id == "menu-battle" }.map { it.label })
-        assertTrue(unit.buttons.none { it.id == "menu-civil" || it.id == "name" || it.id == "march" || it.id == "govern" })
+        assertTrue(unit.buttons.none { it.id == "menu-civil" || it.id == "strike" || it.id == "march" || it.id == "govern" })
         assertTrue(unit.lines.none { it.text.contains("人口") || it.text.contains("粮草") })
         val open = play(1600f, 900f, null, "曹操", 2, "menu-battle", "夏侯惇", listOf("兵力 3000", "士气 80", "统率 90", "位置 许昌"))
-        assertEquals(listOf("点名", "冲锋", "围攻", "劝降"), labels(open, "menu-battle"))
+        assertEquals(listOf("攻击", "冲锋", "围攻", "劝降"), labels(open, "menu-battle"))
         assertTrue(open.buttons.first { it.id == "siege" }.enabled)
         val graySiege = Hud.scene(
             1600f, 900f, false, true, null, 2, "曹操", emptyList(), "menu-battle", "夏侯惇",
@@ -158,7 +158,7 @@ class HudChromeTest {
         assertTrue(open.buttons.none { it.id == "menu-civil" || it.id == "save" || it.id == "roster" })
         val enemy = play(1600f, 900f, null, "曹操", 1, infoTitle = "邺", info = listOf("所属 袁绍", "人口 1  粮草 2  金钱 3"))
         assertEquals("邺", enemy.cityTitle!!.text)
-        assertTrue(enemy.buttons.none { it.id == "menu-civil" || it.id == "menu-battle" || it.id == "name" || it.id == "march" })
+        assertTrue(enemy.buttons.none { it.id == "menu-civil" || it.id == "menu-battle" || it.id == "strike" || it.id == "march" })
         assertEquals(listOf("log-season"), enemy.buttons.filter { bottomBar(enemy).contains(it) }.map { it.id })
         assertTrue(enemy.buttons.first { it.id == "turn" }.y > enemy.logSlot!!.y + enemy.logSlot!!.h)
         assertNoOverlap(open.buttons)

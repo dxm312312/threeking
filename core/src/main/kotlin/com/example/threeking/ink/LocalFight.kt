@@ -7,9 +7,14 @@ package com.example.threeking.ink
 object LocalFight {
     const val MOVE = "local-move"
     const val ATTACK = "local-attack"
+    const val FIRE = "local-fire"
+    const val SCHEME = "local-scheme"
     const val END = "local-turn"
     const val NEED_WALL = "先拆墙。"
     const val TITLE_SIEGE = "攻城"
+    const val FIRE_LABEL = "放火"
+    const val SCHEME_LABEL = "计策"
+    const val FIRE_HINT = "再点要烧的格子。"
 
     fun fighting(state: FieldState): Boolean = state.bands.any { it.localQ != null }
 
@@ -28,7 +33,7 @@ object LocalFight {
         val siteId = map.site.id
         val walls = state.stocks[siteId]?.walls ?: map.wallHp
         val live = map.withWalls(walls)
-        var current = state
+        var current = LocalFire.clear(state)
         val garrison = current.bands.filter { it.inside && it.siteId == siteId && it.soldiers > 0 }
         for (band in garrison) {
             current = putLocal(current, band.id, LocalBattleMap.CENTER, LocalBattleMap.CENTER)
@@ -106,14 +111,105 @@ object LocalFight {
         return state.say("这一格没有敌军。")
     }
 
-    fun endTurn(state: FieldState): FieldState = state.copy(
-        bands = state.bands.map { band ->
-            if (band.localQ == null) band else band.copy(moved = false, acted = false)
-        },
-    )
+    fun ignite(state: FieldState, map: LocalBattleMap, bandId: String, q: Int, r: Int): FieldState {
+        val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
+        if (band.localQ == null || band.localR == null) return state.say("这支部队不在小地图上。")
+        if (band.supply) return state.say("后勤不能放计策。")
+        if (band.forceId != state.humanId) return state.say("只能指挥自己的部队。")
+        if (band.leaderId == null) return state.say("没有主将。")
+        if (band.acted) return state.say("这支部队本回合已经交过手。")
+        val cell = map.at(q, r) ?: return state.say("打不到这一格。")
+        val range = FieldRules.reachOf(band.kind)
+        if (FieldRules.hexDist(band.localQ, band.localR, q, r) > range) return state.say("打不到这一格。")
+        if (LocalFire.wet(cell.terrain)) return state.say(LocalFire.WET)
+        if (!LocalFire.canBurn(map, state, cell)) return state.say(LocalFire.HARD)
+        val own = state.fighters[band.leaderId]
+        val foe = state.bands.find { other ->
+            other.localQ == q && other.localR == r && other.soldiers > 0 &&
+                Diplomacy.wars(state, band.forceId, other.forceId)
+        }
+        val enemy = foe?.leaderId?.let { state.fighters[it] }
+        val matched = cell.terrain == Terrain.FOREST && cell.mark == LocalMark.GROUND
+        val rate = SchemeRules.chance(matched, own?.intellect ?: 0, enemy?.intellect ?: 0)
+        val (rolled, number) = FieldRules.nextRoll(state, LocalFire.ROLL)
+        val spent = rolled.copy(
+            bands = rolled.bands.map { if (it.id == band.id) it.copy(acted = true, moved = true) else it },
+        )
+        if (number >= rate) {
+            val mood = (band.morale - SchemeRules.OWN_DOWN).coerceAtLeast(0)
+            return spent.copy(
+                bands = spent.bands.map { if (it.id == band.id) it.copy(morale = mood, acted = true, moved = true) else it },
+            ).say(LocalFire.MISS)
+        }
+        return LocalFire.light(spent, map, q, r).say(LocalFire.LIT)
+    }
+
+    fun scheme(
+        state: FieldState,
+        map: LocalBattleMap,
+        bandId: String,
+        q: Int,
+        r: Int,
+        scheme: Scheme,
+    ): FieldState {
+        val band = state.bands.find { it.id == bandId } ?: return state.say("没有这支部队。")
+        if (band.localQ == null || band.localR == null) return state.say("这支部队不在小地图上。")
+        val staged = stage(state).copy(
+            bands = stage(state).bands.map { item ->
+                if (item.id == bandId) item.copy(inside = false) else item
+            },
+        )
+        val atlas = atlas(map, state)
+        val acted = FieldRules.scheme(staged, bandId, q, r, scheme, atlas, onPass = false)
+        var current = merge(state, acted)
+        current = current.copy(
+            bands = current.bands.map { item ->
+                val now = acted.bands.find { it.id == item.id } ?: return@map item
+                if (item.localQ == null) item
+                else item.copy(
+                    soldiers = now.soldiers,
+                    morale = now.morale,
+                    acted = now.acted,
+                    moved = now.moved,
+                    drag = now.drag,
+                    localQ = now.q,
+                    localR = now.r,
+                    q = item.q,
+                    r = item.r,
+                    inside = item.inside,
+                    leaderId = now.leaderId,
+                    deputyIds = now.deputyIds,
+                )
+            }.filter { item ->
+                acted.bands.any { it.id == item.id } || item.localQ == null
+            },
+            fighters = acted.fighters,
+            rng = acted.rng,
+            log = acted.log,
+        )
+        if (scheme == Scheme.FIRE && current.log.any { "火攻成功" in it }) {
+            current = LocalFire.light(current, map, q, r)
+        }
+        return current
+    }
+
+    fun schemeGate(state: FieldState, map: LocalBattleMap, band: Band, scheme: Scheme): SchemeGate {
+        val staged = band.copy(q = band.localQ ?: band.q, r = band.localR ?: band.r, inside = false)
+        return FieldRules.schemeGate(scheme, staged, atlas(map, state), onPass = false)
+    }
+
+    fun endTurn(state: FieldState, map: LocalBattleMap): FieldState {
+        val burned = LocalFire.settle(state, map)
+        return burned.copy(
+            bands = burned.bands.map { band ->
+                if (band.localQ == null) band else band.copy(moved = false, acted = false)
+            },
+        )
+    }
 
     fun leave(state: FieldState, siteId: String): FieldState {
         val cleared = state.copy(
+            fires = emptyMap(),
             bands = state.bands.map { band ->
                 if (band.localQ == null) band
                 else band.copy(localQ = null, localR = null, siteId = band.siteId ?: siteId, moved = false, acted = false)
@@ -207,7 +303,7 @@ object LocalFight {
         }
         if (garrison) return state
         val taken = state.copy(holds = state.holds + (map.site.id to hold.copy(forceId = band.forceId)))
-        val entered = taken.copy(
+        val entered = LocalFire.clear(taken).copy(
             bands = taken.bands.map { item ->
                 when {
                     item.id == band.id -> item.copy(
