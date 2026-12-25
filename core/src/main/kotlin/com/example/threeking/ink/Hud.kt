@@ -389,6 +389,8 @@ object Hud {
                     LocalFight.FIRE to LocalFight.FIRE_LABEL,
                     LocalFight.SCHEME to LocalFight.SCHEME_LABEL,
                     LocalFight.END to localTurnLabel(),
+                    "save" to "存档",
+                    "load" to "读档",
                     LocalBattleMap.LEAVE to LocalBattleMap.LEAVE_LABEL,
                 )
                 if (localSchemeOpen) {

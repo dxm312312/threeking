@@ -49,9 +49,15 @@ object LocalFight {
             current = putLocal(current, band.id, spot.q, spot.r)
         }
         if (attackers.isEmpty()) {
-            return current.copy(bands = current.bands.map { it.copy(localQ = null, localR = null) })
+            return current.copy(
+                bands = current.bands.map { it.copy(localQ = null, localR = null) },
+                localSiteId = null,
+                localRoadFrom = null,
+                localRoadTo = null,
+            )
         }
-        return current.say("${map.site.name}$TITLE_SIEGE。")
+        return current.copy(localSiteId = siteId, localRoadFrom = null, localRoadTo = null)
+            .say("${map.site.name}$TITLE_SIEGE。")
     }
 
     fun beginField(state: FieldState, map: LocalBattleMap, meet: RoadMeet): FieldState {
@@ -64,9 +70,45 @@ object LocalFight {
             current = putLocal(current, band.id, spot.q, spot.r)
         }
         if (armies.size < 2) {
-            return current.copy(bands = current.bands.map { it.copy(localQ = null, localR = null) })
+            return current.copy(
+                bands = current.bands.map { it.copy(localQ = null, localR = null) },
+                localSiteId = null,
+                localRoadFrom = null,
+                localRoadTo = null,
+            )
         }
-        return current.say("$TITLE_FIELD。")
+        return current.copy(localSiteId = null, localRoadFrom = meet.fromId, localRoadTo = meet.toId)
+            .say("$TITLE_FIELD。")
+    }
+
+    fun restoreMap(state: FieldState, sites: List<Site>): LocalBattleMap? {
+        val siteId = state.localSiteId
+        if (siteId != null) {
+            val site = sites.firstOrNull { it.id == siteId } ?: return null
+            return LocalBattleMap.generate(site, sites, state.stocks[siteId]?.walls)
+        }
+        val fromId = state.localRoadFrom ?: return inferMap(state, sites)
+        val toId = state.localRoadTo ?: return inferMap(state, sites)
+        val from = sites.firstOrNull { it.id == fromId } ?: return null
+        val to = sites.firstOrNull { it.id == toId } ?: return null
+        return LocalBattleMap.generateField(from, to, sites)
+    }
+
+    private fun inferMap(state: FieldState, sites: List<Site>): LocalBattleMap? {
+        if (!fighting(state)) return null
+        val local = state.bands.filter { it.localQ != null && it.soldiers > 0 && !it.supply }
+        val marching = local.filter { RoadMarch.marching(it) }
+        if (marching.size >= 2) {
+            val hop = marching.mapNotNull { RoadMarch.hopOf(sites, it) }.firstOrNull() ?: return null
+            val from = sites.firstOrNull { it.id == hop.first } ?: return null
+            val to = sites.firstOrNull { it.id == hop.second } ?: return null
+            return LocalBattleMap.generateField(from, to, sites)
+        }
+        val siteId = local.mapNotNull { it.siteId }.firstOrNull { id ->
+            local.any { band -> RoadMarch.opensLocal(state, band.forceId, id) }
+        } ?: return null
+        val site = sites.firstOrNull { it.id == siteId } ?: return null
+        return LocalBattleMap.generate(site, sites, state.stocks[siteId]?.walls)
     }
 
     fun stillOpen(map: LocalBattleMap, state: FieldState): Boolean =
@@ -250,6 +292,9 @@ object LocalFight {
     fun leave(state: FieldState, siteId: String): FieldState {
         val cleared = state.copy(
             fires = emptyMap(),
+            localSiteId = null,
+            localRoadFrom = null,
+            localRoadTo = null,
             bands = state.bands.map { band ->
                 if (band.localQ == null) band
                 else band.copy(localQ = null, localR = null, siteId = band.siteId ?: siteId, moved = false, acted = false)
@@ -264,6 +309,9 @@ object LocalFight {
         val cleared = state.copy(
             fires = emptyMap(),
             quietMeet = state.quietMeet + quiet,
+            localSiteId = null,
+            localRoadFrom = null,
+            localRoadTo = null,
             bands = state.bands.map { band ->
                 if (band.localQ == null) band
                 else band.copy(localQ = null, localR = null, moved = false, acted = false)
@@ -360,6 +408,9 @@ object LocalFight {
         if (garrison) return state
         val taken = state.copy(holds = state.holds + (map.site.id to hold.copy(forceId = band.forceId)))
         val entered = LocalFire.clear(taken).copy(
+            localSiteId = null,
+            localRoadFrom = null,
+            localRoadTo = null,
             bands = taken.bands.map { item ->
                 when {
                     item.id == band.id -> item.copy(

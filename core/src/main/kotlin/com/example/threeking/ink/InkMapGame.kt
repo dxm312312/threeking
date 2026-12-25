@@ -1547,7 +1547,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "load" -> {
                 try {
-                    val loaded = Season.load()
+                    val loaded = Season.load(sites = sites)
+                    restoreLocal(loaded)
                     loaded.copy(log = (loaded.log + "读档回到第 ${loaded.season} 旬。").takeLast(FieldRules.LOG_KEEP))
                 } catch (_: Exception) {
                     state.copy(log = (state.log + "没有存档。").takeLast(FieldRules.LOG_KEEP))
@@ -2579,6 +2580,29 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
         layoutButtons()
     }
 
+    private fun restoreLocal(state: FieldState) {
+        val map = LocalFight.restoreMap(state, sites)
+        if (map == null) {
+            localMap = null
+            localAttack = false
+            localMove = false
+            localFire = false
+            localSchemeOpen = false
+            nextScheme = null
+            return
+        }
+        localMap = if (map.field) map else map.withWalls(state.stocks[map.site.id]?.walls ?: map.wallHp)
+        localAttack = false
+        localMove = false
+        localFire = false
+        localSchemeOpen = false
+        nextScheme = null
+        selectedBandId = state.bands.firstOrNull { it.forceId == state.humanId && it.localQ != null && !it.inside }?.id
+        camera.position.set(0.5f, 0.5f, 0f)
+        camera.zoom = 1f
+        camera.update()
+    }
+
     private fun leaveLocal() {
         val map = localMap
         val state = campaign
@@ -2894,7 +2918,8 @@ class InkMapGame(private val args: Array<String>) : ApplicationAdapter() {
             }
             "load" -> {
                 try {
-                    val loaded = Season.load()
+                    val loaded = Season.load(sites = sites)
+                    restoreLocal(loaded)
                     loaded.note("读档回到第 ${loaded.season} 旬。")
                 } catch (_: Exception) {
                     state.note("没有存档。")

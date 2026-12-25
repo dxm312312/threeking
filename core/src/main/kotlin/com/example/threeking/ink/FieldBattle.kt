@@ -169,6 +169,11 @@ data class FieldState(
     val fires: Map<Long, Int> = emptyMap(),
     /** 刚从野外遭遇撤回的部队。下一旬行军前不再立刻重开同一场。 */
     val quietMeet: Set<String> = emptySet(),
+    /** 正在打的城池小地图。野外遭遇时为空。 */
+    val localSiteId: String? = null,
+    /** 野外小地图对应的那段路。 */
+    val localRoadFrom: String? = null,
+    val localRoadTo: String? = null,
 )
 
 interface Atlas {

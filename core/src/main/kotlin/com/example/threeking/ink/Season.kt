@@ -463,15 +463,58 @@ object Season {
         return Diplomacy.expire(reset(current).copy(season = state.season + 1))
     }
 
+    const val OLD_SAVE = "旧档接不上，请重新开局。"
+
     fun save(state: FieldState, file: File = saveFile()): File {
         file.parentFile?.mkdirs()
         file.writeText(toJson(state).toString(), Charsets.UTF_8)
         return file
     }
 
-    fun load(file: File = saveFile()): FieldState {
+    fun load(file: File = saveFile(), sites: List<Site> = emptyList()): FieldState {
         if (!file.isFile) error("没有存档")
-        return fromJson(JSONObject(file.readText(Charsets.UTF_8)))
+        val loaded = fromJson(JSONObject(file.readText(Charsets.UTF_8)))
+        return if (sites.isEmpty()) loaded else resume(loaded, sites)
+    }
+
+    fun resume(state: FieldState, sites: List<Site>): FieldState {
+        var current = state
+        if (LocalFight.fighting(current) && current.localSiteId == null && current.localRoadFrom == null) {
+            val map = LocalFight.restoreMap(current, sites)
+            if (map != null) {
+                current = if (map.field) {
+                    current.copy(localRoadFrom = map.roadFrom, localRoadTo = map.roadTo)
+                } else {
+                    current.copy(localSiteId = map.site.id)
+                }
+            }
+        }
+        val stranded = current.bands.filter { band ->
+            !band.inside && !band.supply && band.soldiers > 0 && band.localQ == null &&
+                !RoadMarch.marching(band) && band.siteId == null
+        }
+        if (stranded.isEmpty()) return current
+        var stuck = false
+        for (band in stranded) {
+            val fromId = current.holds.values.firstOrNull { it.forceId == band.forceId }?.siteId
+            val goal = fromId?.let { origin ->
+                current.holds.values
+                    .filter { Diplomacy.canFight(current, band.forceId, it.forceId) }
+                    .mapNotNull { hold ->
+                        val hops = RoadMarch.hops(sites, origin, hold.siteId)
+                        if (hops <= 0) null else hold.siteId to hops
+                    }
+                    .minByOrNull { it.second }
+                    ?.first
+            }
+            if (fromId == null || goal == null) {
+                stuck = true
+                continue
+            }
+            current = RoadMarch.begin(current, band.id, fromId, goal, sites)
+            if (!RoadMarch.marching(current.bands.first { it.id == band.id })) stuck = true
+        }
+        return if (stuck) current.note(OLD_SAVE) else current
     }
 
     fun rehearse(state: FieldState, sites: List<Site>, atlas: Atlas): FieldState {
@@ -520,6 +563,15 @@ object Season {
         root.put("techs", JSONObject().apply {
             for ((forceId, ids) in state.techs) put(forceId, JSONArray(ids.sorted()))
         })
+        root.put("fires", JSONArray().apply {
+            for ((key, left) in state.fires) {
+                put(JSONObject().put("q", LocalFire.qOf(key)).put("r", LocalFire.rOf(key)).put("left", left))
+            }
+        })
+        root.put("quietMeet", JSONArray(state.quietMeet.sorted()))
+        root.put("localSiteId", state.localSiteId)
+        root.put("localRoadFrom", state.localRoadFrom)
+        root.put("localRoadTo", state.localRoadTo)
         return root
     }
 
@@ -574,6 +626,19 @@ object Season {
                 if (ids.isNotEmpty()) techs[key] = ids
             }
         }
+        val fires = HashMap<Long, Int>()
+        val fireArray = root.optJSONArray("fires")
+        if (fireArray != null) {
+            for (i in 0 until fireArray.length()) {
+                val item = fireArray.getJSONObject(i)
+                fires[LocalFire.key(item.getInt("q"), item.getInt("r"))] = item.getInt("left")
+            }
+        }
+        val quiet = LinkedHashSet<String>()
+        val quietArray = root.optJSONArray("quietMeet")
+        if (quietArray != null) {
+            for (i in 0 until quietArray.length()) quiet += quietArray.getString(i)
+        }
         return FieldState(
             bands = bands,
             holds = holds,
@@ -586,6 +651,11 @@ object Season {
             shipments = ships,
             pacts = pacts,
             techs = techs,
+            fires = fires,
+            quietMeet = quiet,
+            localSiteId = root.nullable("localSiteId"),
+            localRoadFrom = root.nullable("localRoadFrom"),
+            localRoadTo = root.nullable("localRoadTo"),
         )
     }
 
@@ -801,6 +871,7 @@ object Season {
             .put("laborers", band.laborers).put("escorts", band.escorts).put("drag", band.drag.name)
             .put("marchFrom", band.marchFrom).put("marchTo", band.marchTo)
             .put("marchLeft", band.marchLeft).put("marchTotal", band.marchTotal)
+            .put("localQ", band.localQ).put("localR", band.localR)
     }
 
     private fun bandFrom(item: JSONObject): Band {
@@ -830,7 +901,14 @@ object Season {
             marchTo = item.nullable("marchTo"),
             marchLeft = item.optInt("marchLeft"),
             marchTotal = item.optInt("marchTotal"),
+            localQ = item.optIntOrNull("localQ"),
+            localR = item.optIntOrNull("localR"),
         )
+    }
+
+    private fun JSONObject.optIntOrNull(key: String): Int? {
+        if (!has(key) || isNull(key)) return null
+        return optInt(key)
     }
 
     private fun dragOf(name: String): Drag {
