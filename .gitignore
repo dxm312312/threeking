@@ -17,3 +17,5 @@ tools/.pydeps/
 .cxx
 local.properties
 .DS_Store
+godot/.godot/
+godot/assets/vendor/
