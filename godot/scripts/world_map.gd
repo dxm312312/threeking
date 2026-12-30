@@ -10,9 +10,11 @@ var map_texture: ImageTexture
 var city_tex: ImageTexture
 var pass_tex: ImageTexture
 var port_tex: ImageTexture
+var soldier_tex: Texture2D
 var selected_id := ""
 var hover_id := ""
 var font: Font
+var game: GameState
 
 
 func _ready() -> void:
@@ -25,6 +27,7 @@ func _ready() -> void:
 	city_tex = ImageTexture.create_from_image(PixelPaint.make_city_icon(sheet))
 	pass_tex = ImageTexture.create_from_image(PixelPaint.make_pass_icon(sheet))
 	port_tex = ImageTexture.create_from_image(PixelPaint.make_port_icon(sheet))
+	soldier_tex = load("res://assets/units/soldier.png")
 	if data.land.size() != MapData.MASK_SIZE or data.neighbor.size() != MapData.MASK_SIZE:
 		push_error("地图轮廓没有读全")
 		return
@@ -76,6 +79,8 @@ func selected_site() -> Dictionary:
 func describe(site: Dictionary) -> String:
 	if site.is_empty():
 		return ""
+	if game != null and game.started:
+		return game.describe_site(str(site.get("id", "")))
 	var lines := PackedStringArray()
 	lines.append(str(site.get("name", "")))
 	lines.append("%s · %s" % [data.kind_name(str(site.get("kind", ""))), data.region_name(str(site.get("region", "")))])
@@ -92,6 +97,7 @@ func _draw() -> void:
 	_draw_roads()
 	for site in data.sites:
 		_draw_site(site)
+	_draw_armies()
 	_draw_labels()
 
 
@@ -229,6 +235,8 @@ func _draw_site(site: Dictionary) -> void:
 	var dest := Rect2(pos - size * 0.5, size)
 	draw_texture_rect(tex, dest, false)
 	var force_id = site.get("startForce", null)
+	if game != null and game.started:
+		force_id = game.force_of(str(site.get("id", "")))
 	draw_rect(Rect2(pos + Vector2(size.x * 0.35, -size.y * 0.55), Vector2(6, 8)), _force_color(force_id))
 	if str(site.get("id", "")) == selected_id:
 		draw_rect(dest.grow(3), Color(0.95, 0.86, 0.35), false, 2.0)
@@ -249,6 +257,18 @@ func _draw_labels() -> void:
 		var name := str(site.get("name", ""))
 		draw_string(font, pos + Vector2(1, 1), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.08, 0.07, 0.05, 0.85))
 		draw_string(font, pos, name, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.96, 0.93, 0.82))
+
+
+func _draw_armies() -> void:
+	if game == null or not game.started or soldier_tex == null:
+		return
+	for army in game.armies:
+		var pos := game.army_world(army, func(site_id: String) -> Vector2:
+			var site: Dictionary = data.sites_by_id.get(site_id, {})
+			return site_world(site) if not site.is_empty() else Vector2.ZERO
+		)
+		draw_texture(soldier_tex, pos - Vector2(8, 8))
+		draw_rect(Rect2(pos + Vector2(6, -10), Vector2(6, 8)), _force_color(army.get("force", "")))
 
 
 func _force_color(force_id: Variant) -> Color:

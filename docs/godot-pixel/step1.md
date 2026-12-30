@@ -28,6 +28,6 @@ godot --headless --path godot --script res://scripts/verify_step1.gd
 
 通过时打印 `STEP1_OK`。本步后台核对已经跑过，结果是 `STEP1_OK sites=60 map=1024`。
 
-## 还没做
+## 后面几步
 
-选势力、城池面板、行军、小战场、电脑回合、存档，都还没做。顺序见 [功能清单](features.md)。
+选势力、城池面板、行军、小战场、电脑回合、存档已经接到第一版里。说明见 [第一版](first-version.md)。

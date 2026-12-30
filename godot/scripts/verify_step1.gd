@@ -17,6 +17,9 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var world: Node = main.get_node("WorldMap")
+	if not world.has_method("site_count"):
+		_fail("全国图脚本没有装上")
+		return
 	if world.site_count() != 60:
 		_fail("城关港数量是 %d，应为 60" % world.site_count())
 		return
@@ -40,11 +43,19 @@ func _run() -> void:
 	if not sea.is_empty():
 		_fail("海里不该点中城关")
 		return
-	print("STEP1_OK sites=%d map=%d" % [world.site_count(), world.map_texture.get_width()])
+	_write("STEP1_OK sites=%d map=%d" % [world.site_count(), world.map_texture.get_width()])
 	quit(0)
 
 
 func _fail(message: String) -> void:
 	push_error(message)
-	print("STEP1_FAIL %s" % message)
+	_write("STEP1_FAIL %s" % message)
 	quit(1)
+
+
+func _write(text: String) -> void:
+	print(text)
+	var file := FileAccess.open("user://verify_step1.txt", FileAccess.WRITE)
+	if file:
+		file.store_string(text)
+
